@@ -1,0 +1,26 @@
+{
+  "name": "hrms-desktop-timer",
+  "version": "1.0.0",
+  "description": "Employee Background Task Timer App (Electron)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.company.hrms.timer",
+    "productName": "HRMS Task Timer",
+    "win": {
+      "target": "nsis"
+    }
+  },
+  "overrides": {
+    "minimatch": "^11.0.28",
+    "semver": "^7.8.6",
+    "tar": "^8.2.3"
+  }
+}

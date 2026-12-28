@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PulseHR Task Timer</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-dot"></div>
+          <div>
+            <h1>PulseHR Timer</h1>
+            <p id="user-subtitle" class="subtitle">Sign in to track your assigned tasks</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button id="portal-btn" class="btn-portal hidden" title="Open Leaves, Attendance &amp; Profile in Web Portal">
+            Leaves &amp; Portal ↗
+          </button>
+          <button id="logout-btn" class="btn-topbar-ghost hidden">Logout</button>
+        </div>
+      </header>
+
+      <div class="content">
+        <!-- Login View -->
+        <section id="login-view" class="card login-card">
+          <h2 class="login-title">Employee Sign In</h2>
+          <p class="login-desc">Track your assigned tasks in the background</p>
+          <div class="field">
+            <label for="email">Work Email</label>
+            <input id="email" type="email" placeholder="emp@company.com" />
+          </div>
+          <div class="field">
+            <label for="password">Password</label>
+            <input id="password" type="password" placeholder="••••••••" />
+          </div>
+          <details class="server-settings">
+            <summary>Server Settings</summary>
+            <div class="field" style="margin-top: 8px;">
+              <label for="api-url">Server API URL</label>
+              <input id="api-url" type="text" value="http://localhost:5000/api" />
+            </div>
+            <div class="field" style="margin-bottom: 0;">
+              <label for="web-url">Web Portal URL</label>
+              <input id="web-url" type="text" value="http://localhost:5173" />
+            </div>
+          </details>
+          <p id="login-error" class="error-text hidden"></p>
+          <button id="login-btn" class="btn-primary">Sign In</button>
+        </section>
+
+        <!-- Timer & Tasks View -->
+        <section id="main-view" class="hidden">
+          <!-- Employee & Project/Team Summary Card -->
+          <div class="card profile-card">
+            <div class="profile-top">
+              <div>
+                <div id="emp-name" class="emp-name">Employee</div>
+                <div id="emp-meta" class="emp-meta">Team · Designation</div>
+              </div>
+              <span id="emp-code" class="code-pill">EMP</span>
+            </div>
+            <div class="kpi-grid">
+              <div class="kpi-box">
+                <div id="kpi-open" class="kpi-val">0</div>
+                <div class="kpi-lbl">Open</div>
+              </div>
+              <div class="kpi-box">
+                <div id="kpi-done" class="kpi-val">0</div>
+                <div class="kpi-lbl">Completed</div>
+              </div>
+              <div class="kpi-box kpi-good">
+                <div id="kpi-within" class="kpi-val">0</div>
+                <div class="kpi-lbl">Within Time</div>
+              </div>
+              <div class="kpi-box kpi-bad">
+                <div id="kpi-exceeded" class="kpi-val">0</div>
+                <div class="kpi-lbl">Exceeded</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Active Timer Banner -->
+          <div id="active-timer-card" class="card timer-card hidden">
+            <div class="timer-header">
+              <span class="badge-live">● RUNNING IN BACKGROUND</span>
+              <span id="timer-target-label" class="target-label">Target: 60m</span>
+            </div>
+            <h2 id="active-task-title" class="active-title">Task Title</h2>
+            <div id="timer-clock" class="clock">00:00:00</div>
+            <div class="progress-track">
+              <div id="timer-progress-fill" class="progress-fill" style="width: 0%"></div>
+            </div>
+            <p id="timer-status-note" class="status-note">Within target time</p>
+            <div class="btn-row">
+              <button id="stop-complete-btn" class="btn-success">Finish &amp; Complete</button>
+              <button id="stop-pause-btn" class="btn-secondary">Pause</button>
+            </div>
+          </div>
+
+          <!-- Tasks Card with Open / Completed Tabs -->
+          <div class="card">
+            <div class="list-header">
+              <div class="tabs">
+                <button id="tab-open" class="tab-btn active">Open Tasks</button>
+                <button id="tab-completed" class="tab-btn">Completed</button>
+              </div>
+              <button id="refresh-btn" class="btn-ghost">Refresh</button>
+            </div>
+            <div id="tasks-list" class="tasks-list"></div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <script src="app.js"></script>
+  </body>
+</html>
