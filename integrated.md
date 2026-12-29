@@ -63,7 +63,7 @@
 - [~] Web refresh credentials moved to HttpOnly cookies; Electron tokens moved to OS-encrypted storage; browser access token held in memory
 - [~] Task archive, assignment/state validation, leave date/review validation, attendance checkout, and deactivation history retention implemented
 - [x] Backend/frontend production dependency audits: 0 reported vulnerabilities; Electron builder transitive dependency overrides included
-- [x] Render Blueprint moved off expiring/free compute to paid always-on API and Postgres plans; review recurring cost before approving a Render Blueprint deployment
+- [x] Render Blueprint configured on `free` plans for initial testing (note: Render free Postgres expires after 30 days)
 - [ ] Audit trail, company timezone policy, distributed rate limiting, full staging coverage, and operational sign-off
 - [ ] Staging deployment, packaged Electron recovery, backup/restore, and operational sign-off
 
