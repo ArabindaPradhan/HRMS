@@ -118,8 +118,8 @@ router.post('/', requireRole('HR', 'TEAM_LEADER'), async (req, res, next) => {
   try {
     const data = createTaskSchema.parse(req.body);
     const empRes = await db.query(`SELECT id, team_id, is_active, role FROM users WHERE id = $1`, [data.assigned_to]);
-    if (empRes.rows.length === 0 || !empRes.rows[0].is_active || empRes.rows[0].role !== 'EMPLOYEE') {
-      return res.status(404).json({ error: 'Assigned active employee not found' });
+    if (empRes.rows.length === 0 || !empRes.rows[0].is_active || !['EMPLOYEE', 'TEAM_LEADER'].includes(empRes.rows[0].role)) {
+      return res.status(404).json({ error: 'Assigned active employee or team leader not found' });
     }
     const emp = empRes.rows[0];
 
@@ -194,9 +194,9 @@ router.patch('/:id', requireRole('HR', 'TEAM_LEADER'), async (req, res, next) =>
         [data.assigned_to]
       );
       const assignee = assigneeRes.rows[0];
-      if (!assignee || !assignee.is_active || assignee.role !== 'EMPLOYEE') {
+      if (!assignee || !assignee.is_active || !['EMPLOYEE', 'TEAM_LEADER'].includes(assignee.role)) {
         await client.query('ROLLBACK');
-        return res.status(400).json({ error: 'Assignee must be an active employee' });
+        return res.status(400).json({ error: 'Assignee must be an active employee or team leader' });
       }
       if (req.user.role === 'TEAM_LEADER' && (!existing.team_id || assignee.team_id !== existing.team_id)) {
         await client.query('ROLLBACK');

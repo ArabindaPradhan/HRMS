@@ -242,11 +242,13 @@ export default function TasksPage() {
               className="px-3.5 py-2 border border-slate-300 rounded-xl text-sm"
             >
               <option value="">-- Assign Employee --</option>
-              {employees.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.name} ({e.employee_code})
-                </option>
-              ))}
+              {employees
+                .filter((e) => e.is_active && e.role !== 'HR')
+                .map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.name} ({e.employee_code}{e.role === 'TEAM_LEADER' ? ' · TL' : ''})
+                  </option>
+                ))}
             </select>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
