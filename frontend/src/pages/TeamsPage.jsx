@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Layers, Plus, Users, ChevronDown } from 'lucide-react';
+import { Layers, Plus, Users, ChevronDown, Loader2 } from 'lucide-react';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
 
@@ -27,6 +27,7 @@ export default function TeamsPage() {
   const [leaderId, setLeaderId] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   const loadData = async () => {
     try {
@@ -49,6 +50,7 @@ export default function TeamsPage() {
     e.preventDefault();
     setError('');
     setSuccess('');
+    setSubmitting(true);
     try {
       await api.post('/teams', {
         name,
@@ -63,6 +65,8 @@ export default function TeamsPage() {
       await loadData();
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to create team');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -139,9 +143,11 @@ export default function TeamsPage() {
             </button>
             <button
               type="submit"
-              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold cursor-pointer"
+              disabled={submitting}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold shadow-xs transition disabled:opacity-60 cursor-pointer"
             >
-              Create Team
+              {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+              {submitting ? 'Creating...' : 'Create Team'}
             </button>
           </div>
         </form>

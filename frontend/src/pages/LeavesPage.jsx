@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CalendarPlus, Check, X } from 'lucide-react';
+import { CalendarPlus, Check, X, Loader2 } from 'lucide-react';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import StatusBadge from '../components/StatusBadge';
@@ -23,6 +23,8 @@ export default function LeavesPage() {
   });
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [reviewingId, setReviewingId] = useState(null);
 
   const loadLeaves = async (targetPage = page, targetLimit = limit) => {
     try {
@@ -43,6 +45,7 @@ export default function LeavesPage() {
     e.preventDefault();
     setError('');
     setSuccess('');
+    setSubmitting(true);
     try {
       await api.post('/leaves', form);
       setForm({ leave_type: 'CASUAL', start_date: '', end_date: '', reason: '' });
@@ -51,18 +54,23 @@ export default function LeavesPage() {
       await loadLeaves();
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to submit leave request');
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleReview = async (id, status) => {
     setError('');
     setSuccess('');
+    setReviewingId(id);
     try {
       await api.patch(`/leaves/${id}`, { status });
       setSuccess(`Leave request ${status.toLowerCase()}.`);
       await loadLeaves();
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to update leave status');
+    } finally {
+      setReviewingId(null);
     }
   };
 
@@ -160,9 +168,11 @@ export default function LeavesPage() {
             </button>
             <button
               type="submit"
-              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold cursor-pointer"
+              disabled={submitting}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold shadow-xs transition disabled:opacity-60 cursor-pointer"
             >
-              Submit Request
+              {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+              {submitting ? 'Submitting...' : 'Submit Request'}
             </button>
           </div>
         </form>
@@ -206,16 +216,18 @@ export default function LeavesPage() {
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
+                            disabled={reviewingId === l.id}
                             onClick={() => handleReview(l.id, 'APPROVED')}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow-2xs transition cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow-2xs transition disabled:opacity-60 cursor-pointer"
                           >
                             <Check className="w-3.5 h-3.5" />
                             Approve
                           </button>
                           <button
                             type="button"
+                            disabled={reviewingId === l.id}
                             onClick={() => handleReview(l.id, 'REJECTED')}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 rounded-lg shadow-2xs transition cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 rounded-lg shadow-2xs transition disabled:opacity-60 cursor-pointer"
                           >
                             <X className="w-3.5 h-3.5" />
                             Reject

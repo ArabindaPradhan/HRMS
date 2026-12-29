@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Plus, Search, SlidersHorizontal, X, FolderKanban } from 'lucide-react';
+import { Plus, Search, SlidersHorizontal, X, FolderKanban, Loader2 } from 'lucide-react';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import StatusBadge from '../components/StatusBadge';
@@ -43,6 +43,8 @@ export default function TasksPage() {
   });
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [submittingProject, setSubmittingProject] = useState(false);
+  const [submittingTask, setSubmittingTask] = useState(false);
 
   const loadData = async (targetPage = page, targetLimit = limit) => {
     try {
@@ -75,6 +77,7 @@ export default function TasksPage() {
     e.preventDefault();
     setError('');
     setSuccess('');
+    setSubmittingProject(true);
     try {
       await api.post('/projects', projectForm);
       setProjectForm({ name: '', description: '' });
@@ -83,6 +86,8 @@ export default function TasksPage() {
       await loadData(page);
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to create project');
+    } finally {
+      setSubmittingProject(false);
     }
   };
 
@@ -90,6 +95,7 @@ export default function TasksPage() {
     e.preventDefault();
     setError('');
     setSuccess('');
+    setSubmittingTask(true);
     try {
       await api.post('/tasks', {
         ...form,
@@ -104,6 +110,8 @@ export default function TasksPage() {
       setPage(1);
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to assign task');
+    } finally {
+      setSubmittingTask(false);
     }
   };
 
@@ -205,8 +213,13 @@ export default function TasksPage() {
             <button type="button" onClick={() => setShowProjectForm(false)} className="px-4 py-2 rounded-xl border border-slate-200 text-sm text-slate-600 cursor-pointer">
               Cancel
             </button>
-            <button type="submit" className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold cursor-pointer">
-              Create Project
+            <button
+              type="submit"
+              disabled={submittingProject}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold shadow-xs transition disabled:opacity-60 cursor-pointer"
+            >
+              {submittingProject && <Loader2 className="w-4 h-4 animate-spin" />}
+              {submittingProject ? 'Creating...' : 'Create Project'}
             </button>
           </div>
         </form>
@@ -281,8 +294,13 @@ export default function TasksPage() {
             <button type="button" onClick={() => setShowForm(false)} className="px-4 py-2 rounded-xl border border-slate-200 text-sm text-slate-600 cursor-pointer">
               Cancel
             </button>
-            <button type="submit" className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold cursor-pointer">
-              Assign Task
+            <button
+              type="submit"
+              disabled={submittingTask}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold shadow-xs transition disabled:opacity-60 cursor-pointer"
+            >
+              {submittingTask && <Loader2 className="w-4 h-4 animate-spin" />}
+              {submittingTask ? 'Assigning...' : 'Assign Task'}
             </button>
           </div>
         </form>

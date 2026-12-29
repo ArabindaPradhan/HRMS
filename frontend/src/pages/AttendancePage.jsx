@@ -8,6 +8,7 @@ import {
   Check,
   X,
   CalendarCheck,
+  Loader2,
 } from 'lucide-react';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -68,6 +69,7 @@ export default function AttendancePage() {
 
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [submittingReg, setSubmittingReg] = useState(false);
 
   useEffect(() => {
     const t = setInterval(() => setNowTick(new Date()), 1000);
@@ -151,6 +153,7 @@ export default function AttendancePage() {
     e.preventDefault();
     setError('');
     setSuccess('');
+    setSubmittingReg(true);
     try {
       await api.post('/regularizations', regForm);
       setRegModalOpen(false);
@@ -159,6 +162,8 @@ export default function AttendancePage() {
       await loadRegularizations(1);
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to submit regularization');
+    } finally {
+      setSubmittingReg(false);
     }
   };
 
@@ -627,9 +632,11 @@ export default function AttendancePage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold cursor-pointer"
+                  disabled={submittingReg}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-xs transition disabled:opacity-60 cursor-pointer"
                 >
-                  Submit Request
+                  {submittingReg && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {submittingReg ? 'Submitting...' : 'Submit Request'}
                 </button>
               </div>
             </form>
