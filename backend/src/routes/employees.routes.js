@@ -13,6 +13,14 @@ const passwordSchema = z.string().min(12).refine((value) => Buffer.byteLength(va
   message: 'Password must be at most 72 UTF-8 bytes',
 });
 const roleSchema = z.enum(['OWNER', 'HR', 'MANAGER', 'JUNIOR_MANAGER', 'TEAM_LEADER', 'EMPLOYEE']);
+const ROLE_RANK = {
+  OWNER: 5,
+  HR: 4,
+  MANAGER: 3,
+  JUNIOR_MANAGER: 2,
+  TEAM_LEADER: 1,
+  EMPLOYEE: 0,
+};
 
 router.get('/', requireRole('HR', 'MANAGER', 'JUNIOR_MANAGER', 'TEAM_LEADER'), async (req, res, next) => {
   try {
@@ -77,8 +85,8 @@ router.post('/', requireRole('HR'), async (req, res, next) => {
   let client;
   try {
     const data = createEmployeeSchema.parse(req.body);
-    if (req.user.role !== 'OWNER' && data.role !== 'EMPLOYEE') {
-      return res.status(403).json({ error: 'Only the Owner can assign elevated access roles' });
+    if (req.user.role !== 'OWNER' && ROLE_RANK[data.role] >= ROLE_RANK[req.user.role]) {
+      return res.status(403).json({ error: 'You can only onboard roles below your access level' });
     }
     const passwordHash = await bcrypt.hash(data.password, 12);
     const code = data.employee_code || `EMP-${crypto.randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase()}`;
@@ -123,9 +131,6 @@ router.patch('/:id', requireRole('HR'), async (req, res, next) => {
     const id = Number(req.params.id);
     if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid employee id' });
     const data = updateEmployeeSchema.parse(req.body);
-    if (req.user.role !== 'OWNER' && data.role !== undefined) {
-      return res.status(403).json({ error: 'Only the Owner can change access roles' });
-    }
     client = await db.pool.connect();
     await client.query('BEGIN');
     const targetRes = await client.query(
@@ -137,9 +142,19 @@ router.patch('/:id', requireRole('HR'), async (req, res, next) => {
       return res.status(404).json({ error: 'Employee not found' });
     }
     const existing = targetRes.rows[0];
-    if (req.user.role !== 'OWNER' && existing.role === 'OWNER') {
+    if (id === req.user.id && data.role !== undefined && data.role !== existing.role) {
       await client.query('ROLLBACK');
-      return res.status(403).json({ error: 'Only an Owner can modify an Owner account' });
+      return res.status(403).json({ error: 'You cannot change your own access role' });
+    }
+    if (req.user.role !== 'OWNER') {
+      if (id !== req.user.id && ROLE_RANK[existing.role] >= ROLE_RANK[req.user.role]) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ error: 'You can only edit employees below your access level' });
+      }
+      if (data.role !== undefined && ROLE_RANK[data.role] >= ROLE_RANK[req.user.role]) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ error: 'You can only assign access roles below your level' });
+      }
     }
     if (data.manager_id !== undefined) await validateManagerAssignment(client, id, data.manager_id);
 

@@ -6,6 +6,15 @@ import StatusBadge from '../components/StatusBadge';
 import Pagination from '../components/Pagination';
 
 const ALL_ROLES = ['OWNER', 'HR', 'MANAGER', 'JUNIOR_MANAGER', 'TEAM_LEADER', 'EMPLOYEE'];
+const HR_ASSIGNABLE_ROLES = ['MANAGER', 'JUNIOR_MANAGER', 'TEAM_LEADER', 'EMPLOYEE'];
+const ROLE_RANK = {
+  OWNER: 5,
+  HR: 4,
+  MANAGER: 3,
+  JUNIOR_MANAGER: 2,
+  TEAM_LEADER: 1,
+  EMPLOYEE: 0,
+};
 
 export default function EmployeesPage() {
   const { user } = useAuth();
@@ -128,7 +137,9 @@ export default function EmployeesPage() {
         team_id: editForm.team_id ? Number(editForm.team_id) : null,
         manager_id: editForm.manager_id ? Number(editForm.manager_id) : null,
       };
-      if (isOwner) payload.role = editForm.role;
+      if (isOwner || (editingEmp.id !== user?.id && ROLE_RANK[editingEmp.role] < ROLE_RANK[user?.role])) {
+        payload.role = editForm.role;
+      }
       await api.patch(`/employees/${editingEmp.id}`, payload);
       setSuccess(`Updated ${editForm.name}.`);
       setEditingEmp(null);
@@ -244,7 +255,7 @@ export default function EmployeesPage() {
               onChange={(e) => setForm({ ...form, role: e.target.value })}
               className="px-3.5 py-2 border border-slate-300 rounded-xl text-sm"
             >
-              {(isOwner ? ALL_ROLES : ['EMPLOYEE']).map((r) => (
+              {(isOwner ? ALL_ROLES : HR_ASSIGNABLE_ROLES).map((r) => (
                 <option key={r} value={r}>
                   {r.replace(/_/g, ' ')}
                 </option>
@@ -381,29 +392,35 @@ export default function EmployeesPage() {
                     </td>
                     {canOnboard && (
                       <td className="px-4 py-3 text-right space-x-2.5">
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(emp)}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:text-indigo-700 cursor-pointer"
-                        >
-                          <Pencil className="w-3 h-3" />
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => toggleActive(emp)}
-                          className="text-xs font-medium text-indigo-600 hover:underline cursor-pointer"
-                        >
-                          {emp.is_active ? 'Disable' : 'Enable'}
-                        </button>
-                        {emp.is_active && emp.id !== user?.id && (
+                        {(isOwner || emp.id === user?.id || ROLE_RANK[emp.role] < ROLE_RANK[user?.role]) && (
                           <button
                             type="button"
-                            onClick={() => handleDeactivate(emp)}
-                            className="text-xs font-medium text-rose-600 hover:underline cursor-pointer"
+                            onClick={() => openEditModal(emp)}
+                            className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:text-indigo-700 cursor-pointer"
                           >
-                            Deactivate
+                            <Pencil className="w-3 h-3" />
+                            Edit
                           </button>
+                        )}
+                        {(isOwner || ROLE_RANK[emp.role] < ROLE_RANK[user?.role]) && emp.id !== user?.id && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => toggleActive(emp)}
+                              className="text-xs font-medium text-indigo-600 hover:underline cursor-pointer"
+                            >
+                              {emp.is_active ? 'Disable' : 'Enable'}
+                            </button>
+                            {emp.is_active && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeactivate(emp)}
+                                className="text-xs font-medium text-rose-600 hover:underline cursor-pointer"
+                              >
+                                Deactivate
+                              </button>
+                            )}
+                          </>
                         )}
                       </td>
                     )}
@@ -455,7 +472,7 @@ export default function EmployeesPage() {
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
                   />
                 </div>
-                {isOwner && (
+                {(isOwner || (editingEmp.id !== user?.id && ROLE_RANK[editingEmp.role] < ROLE_RANK[user?.role])) && (
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1">Access Role</label>
                     <select
@@ -463,7 +480,7 @@ export default function EmployeesPage() {
                       onChange={(e) => setEditForm({ ...editForm, role: e.target.value })}
                       className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
                     >
-                      {ALL_ROLES.map((r) => (
+                      {(isOwner ? ALL_ROLES : HR_ASSIGNABLE_ROLES).map((r) => (
                         <option key={r} value={r}>
                           {r.replace(/_/g, ' ')}
                         </option>

@@ -86,17 +86,22 @@ async function runTests() {
     assert.strictEqual(tl1Login.status, 200);
     const tl1Token = tl1Login.data.accessToken;
 
-    // HR CANNOT grant elevated roles like TEAM_LEADER
+    // HR CANNOT grant same or higher roles (HR / OWNER), nor edit own role
     const hrElevatedAttempt = await req('POST', '/api/employees', hrToken, {
-      name: 'Blocked TL',
-      email: 'blocked.tl@company.com',
+      name: 'Blocked HR',
+      email: 'blocked.hr@company.com',
       password: 'Password@123',
-      role: 'TEAM_LEADER',
+      role: 'HR',
     });
     assert.strictEqual(hrElevatedAttempt.status, 403);
 
-    // 3. Owner creates TL2, Team Beta, and EmpB (Team Beta)
-    const tl2Res = await req('POST', '/api/employees', ownerToken, {
+    const hrSelfRoleAttempt = await req('PATCH', `/api/employees/${hrLogin.data.user.id}`, hrToken, {
+      role: 'OWNER',
+    });
+    assert.strictEqual(hrSelfRoleAttempt.status, 403);
+
+    // 3. HR creates TL2 (lower-level role), Owner creates Team Beta, HR creates EmpB
+    const tl2Res = await req('POST', '/api/employees', hrToken, {
       name: 'Test TL Two',
       email: 'tl2.test@company.com',
       password: 'Password@123',
