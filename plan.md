@@ -63,7 +63,7 @@ A lightweight, role-based **HRMS & Task Time-Tracking Platform** built for a **4
    - The Electron app calculates live elapsed UI ticks locally from `started_at` and sends a lightweight **heartbeat** every 30 seconds. Heartbeats are telemetry; they do not automatically truncate work sessions. A separate HR correction workflow is still required for abandoned sessions.
 2. **Background Persistence (Electron)**:
    - Closing the Electron window hides it to the **System Tray** instead of quitting, so the timer keeps running uninterrupted.
-   - The server owns active timer state. After restart or reconnect, Electron reloads it from `/api/timers/active`; local offline start/stop actions are not recorded.
+   - The server owns active timer state. After restart or reconnect, Electron reloads it from `/api/timers/active`; local offline start/stop actions are not recorded. A timer with no heartbeat for two minutes appears in an HR review queue; HR records the corrected session duration and reason before closing it.
 3. **Single Active Timer Rule**:
    - Enforced at the database/API level: an employee can only have **one** active (`ended_at IS NULL`) time log at a time. Starting a new task automatically prompts or stops the previous one.
 4. **Target Time vs. Actual Time**:
@@ -77,6 +77,9 @@ A lightweight, role-based **HRMS & Task Time-Tracking Platform** built for a **4
    - Web refresh credentials use HttpOnly cookies; access tokens stay in memory. Electron stores refresh credentials using OS-backed encryption.
    - Production startup requires a configured database, a strong JWT secret, and explicit allowed web origins. Demo seed accounts are disabled in production.
    - Employee deactivation and task archival preserve HR and time-tracking history.
+   - Password changes, role changes, and deactivation invalidate existing sessions through a per-user auth version.
+   - HR-sensitive changes are written to an append-only audit log with actor, request ID, and before/after values.
+   - Attendance work dates and regularization times use the company timezone configured in HR Policies.
 
 ---
 

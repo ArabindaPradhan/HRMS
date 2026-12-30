@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -17,16 +17,31 @@ import Pagination from '../components/Pagination';
 
 const WEEKDAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
 
-function toYMD(date) {
+function toYMDLocal(date) {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 }
 
-function fmtTime(iso) {
+function toYMDInTimezone(date, timezone) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone || 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function fmtTime(iso, timezone) {
   if (!iso) return '--:--';
-  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return new Date(iso).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: timezone || 'Asia/Kolkata',
+  });
 }
 
 function fmtWorkingHours(checkIn, checkOut) {
@@ -51,6 +66,8 @@ export default function AttendancePage() {
   const [employees, setEmployees] = useState([]);
   const [selectedUserId, setSelectedUserId] = useState(String(user?.id || ''));
   const [policy, setPolicy] = useState(null);
+  const calendarInitialized = useRef(false);
+  const regularizationFormInitialized = useRef(false);
   const [nowTick, setNowTick] = useState(new Date());
 
   // Regularization state
@@ -61,7 +78,7 @@ export default function AttendancePage() {
   const [regPagination, setRegPagination] = useState({ page: 1, totalPages: 1, total: 0 });
   const [regModalOpen, setRegModalOpen] = useState(false);
   const [regForm, setRegForm] = useState({
-    work_date: toYMD(new Date()),
+    work_date: toYMDInTimezone(new Date(), 'Asia/Kolkata'),
     requested_check_in: '10:00',
     requested_check_out: '19:00',
     reason: '',
@@ -87,6 +104,19 @@ export default function AttendancePage() {
       ]);
       setRecords(attRes.data.attendance || []);
       setPolicy(polRes.data.policy);
+      if (!calendarInitialized.current) {
+        const companyToday = toYMDInTimezone(new Date(), polRes.data.policy?.company_timezone);
+        const [companyYear, companyMonth] = companyToday.split('-').map(Number);
+        setMonthCursor(new Date(companyYear, companyMonth - 1, 1));
+        calendarInitialized.current = true;
+      }
+      if (!regularizationFormInitialized.current) {
+        setRegForm((current) => ({
+          ...current,
+          work_date: toYMDInTimezone(new Date(), polRes.data.policy?.company_timezone),
+        }));
+        regularizationFormInitialized.current = true;
+      }
       if (canReview && employees.length === 0) {
         const empRes = await api.get('/employees', { params: { limit: 200 } });
         setEmployees(empRes.data.employees || []);
@@ -185,7 +215,7 @@ export default function AttendancePage() {
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const firstDayJs = new Date(year, month, 1).getDay(); // 0=Sun..6=Sat
   const leadingBlanks = (firstDayJs + 6) % 7; // Mon=0..Sun=6
-  const todayYmd = toYMD(new Date());
+  const todayYmd = toYMDInTimezone(new Date(), policy?.company_timezone);
 
   const recordByDate = Object.fromEntries(
     records.map((r) => [String(r.work_date).slice(0, 10), r])
@@ -309,7 +339,7 @@ export default function AttendancePage() {
               {Array.from({ length: daysInMonth }).map((_, idx) => {
                 const dayNum = idx + 1;
                 const dateObj = new Date(year, month, dayNum);
-                const ymd = toYMD(dateObj);
+                const ymd = toYMDLocal(dateObj);
                 const dow = dateObj.getDay();
                 const isWeekend = dow === 0 || dow === 6;
                 const isFuture = ymd > todayYmd;
@@ -369,8 +399,8 @@ export default function AttendancePage() {
                       <span className="text-[10px] font-semibold truncate">{label}</span>
                     </div>
                     <div className="text-[10px] leading-tight opacity-85 mt-1">
-                      <div>In: {rec?.check_in ? fmtTime(rec.check_in) : '--:--'}</div>
-                      <div>Out: {rec?.check_out ? fmtTime(rec.check_out) : '--:--'}</div>
+                      <div>In: {rec?.check_in ? fmtTime(rec.check_in, policy?.company_timezone) : '--:--'}</div>
+                      <div>Out: {rec?.check_out ? fmtTime(rec.check_out, policy?.company_timezone) : '--:--'}</div>
                     </div>
                   </div>
                 );
@@ -386,16 +416,19 @@ export default function AttendancePage() {
                 Attendance
               </div>
               <p className="text-xs text-slate-500">
-                {nowTick.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
+                {nowTick.toLocaleDateString(undefined, {
+                  weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
+                  timeZone: policy?.company_timezone || 'Asia/Kolkata',
+                })}
               </p>
               <div className="text-3xl font-bold font-mono text-slate-900 my-2">
-                {nowTick.toLocaleTimeString([], { hour12: false })}
+                {nowTick.toLocaleTimeString([], { hour12: false, timeZone: policy?.company_timezone || 'Asia/Kolkata' })}
               </div>
 
               <div className="grid grid-cols-3 gap-2 py-3 border-y border-slate-100 my-3 text-xs">
                 <div>
                   <p className="text-slate-400">Check In</p>
-                  <p className="font-bold text-slate-800 mt-0.5">{fmtTime(todayRecord?.check_in)}</p>
+                  <p className="font-bold text-slate-800 mt-0.5">{fmtTime(todayRecord?.check_in, policy?.company_timezone)}</p>
                 </div>
                 <div>
                   <p className="text-slate-400">Working Hr</p>
@@ -405,7 +438,7 @@ export default function AttendancePage() {
                 </div>
                 <div>
                   <p className="text-slate-400">Check Out</p>
-                  <p className="font-bold text-slate-800 mt-0.5">{fmtTime(todayRecord?.check_out)}</p>
+                  <p className="font-bold text-slate-800 mt-0.5">{fmtTime(todayRecord?.check_out, policy?.company_timezone)}</p>
                 </div>
               </div>
 
@@ -517,7 +550,7 @@ export default function AttendancePage() {
                       </td>
                       <td className="px-4 py-3 text-slate-700">{r.employee_name}</td>
                       <td className="px-4 py-3 font-mono text-xs text-slate-600">
-                        {fmtTime(r.requested_check_in)} → {fmtTime(r.requested_check_out)}
+                        {fmtTime(r.requested_check_in, policy?.company_timezone)} → {fmtTime(r.requested_check_out, policy?.company_timezone)}
                       </td>
                       <td className="px-4 py-3 text-slate-600">{r.reason}</td>
                       <td className="px-4 py-3">

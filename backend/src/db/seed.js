@@ -74,7 +74,15 @@ async function seed() {
 
   const passwordHash = await bcrypt.hash('Password@123', 10);
 
-  // 1. HR Admin
+  // 1. Owner & HR Admin
+  await upsertUser(
+    { code: 'EMP-000', name: 'Company Owner', email: 'owner@company.com', designation: 'Founder & CEO' },
+    passwordHash,
+    'OWNER',
+    'Executive',
+    null
+  );
+
   await upsertUser(
     { code: 'EMP-001', name: 'HR Admin', email: 'hr@company.com', designation: 'HR Manager' },
     passwordHash,
@@ -198,7 +206,8 @@ async function seed() {
     }
   }
 
-  console.log('Seed completed! 28 users across 3 teams (password: Password@123):');
+  console.log('Seed completed! 29 users across 3 teams (password: Password@123):');
+  console.log('  Owner:           owner@company.com');
   console.log('  HR:              hr@company.com');
   console.log('  TL Engineering:  tl@company.com');
   console.log('  TL Product/QA:   tl.product@company.com');

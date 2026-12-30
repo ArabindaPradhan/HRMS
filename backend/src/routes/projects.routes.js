@@ -2,6 +2,7 @@ const express = require('express');
 const { z } = require('zod');
 const db = require('../config/db');
 const { authenticate, requireRole } = require('../middleware/auth');
+const { scopeForUser } = require('../utils/accessScope');
 
 const router = express.Router();
 router.use(authenticate);
@@ -22,20 +23,26 @@ router.get('/', async (req, res, next) => {
     } else if (req.user.role === 'TEAM_LEADER') {
       params.push(req.user.id);
       conditions.push(`(p.team_id IN (SELECT id FROM teams WHERE leader_id = $${params.length}) OR p.created_by = $${params.length})`);
+    } else if (req.user.role === 'MANAGER' || req.user.role === 'JUNIOR_MANAGER') {
+      params.push(req.user.id);
+      const scope = scopeForUser(req.user, 'tk.assigned_to', params.length);
+      conditions.push(`(p.created_by = $${params.length} OR EXISTS (
+        SELECT 1 FROM tasks tk WHERE tk.project_id = p.id AND tk.archived_at IS NULL AND ${scope.sql}
+      ))`);
     }
 
-    if (req.query.team_id && req.user.role === 'HR') {
+    if (req.query.team_id) {
       const tid = parseId(req.query.team_id);
-      if (tid) {
-        params.push(tid);
-        conditions.push(`p.team_id = $${params.length}`);
-      }
+      if (!tid) return res.status(400).json({ error: 'Invalid team_id' });
+      params.push(tid);
+      conditions.push(`p.team_id = $${params.length}`);
     }
 
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    const taskScope = scopeForUser(req.user, 'tk.assigned_to', params.length ? 1 : 1);
     const result = await db.query(
       `SELECT p.*, t.name AS team_name,
-              (SELECT COUNT(*)::int FROM tasks tk WHERE tk.project_id = p.id AND tk.archived_at IS NULL) AS task_count
+              (SELECT COUNT(*)::int FROM tasks tk WHERE tk.project_id = p.id AND tk.archived_at IS NULL AND ${taskScope.sql}) AS task_count
        FROM projects p
        LEFT JOIN teams t ON p.team_id = t.id
        ${where}

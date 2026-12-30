@@ -2,6 +2,8 @@ const express = require('express');
 const { z } = require('zod');
 const db = require('../config/db');
 const { authenticate, requireRole } = require('../middleware/auth');
+const { recordAudit } = require('../utils/audit');
+const { scopeForUser, canAccessUser } = require('../utils/accessScope');
 
 const router = express.Router();
 router.use(authenticate);
@@ -41,6 +43,10 @@ router.get('/', async (req, res, next) => {
       conditions.push(
         `(t.team_id IN (SELECT id FROM teams WHERE leader_id = $${params.length}) OR t.assigned_to = $${params.length})`
       );
+    } else if (req.user.role === 'MANAGER' || req.user.role === 'JUNIOR_MANAGER') {
+      const scope = scopeForUser(req.user, 't.assigned_to', params.length + 1);
+      params.push(...scope.params);
+      conditions.push(scope.sql);
     }
 
     if (status) {
@@ -114,11 +120,15 @@ const createTaskSchema = z.object({
   due_date: taskDate.optional().nullable(),
 });
 
-router.post('/', requireRole('HR', 'TEAM_LEADER'), async (req, res, next) => {
+router.post('/', requireRole('HR', 'TEAM_LEADER', 'MANAGER', 'JUNIOR_MANAGER'), async (req, res, next) => {
+  let client;
   try {
+    client = await db.pool.connect();
     const data = createTaskSchema.parse(req.body);
-    const empRes = await db.query(`SELECT id, team_id, is_active, role FROM users WHERE id = $1`, [data.assigned_to]);
-    if (empRes.rows.length === 0 || !empRes.rows[0].is_active || !['EMPLOYEE', 'TEAM_LEADER'].includes(empRes.rows[0].role)) {
+    await client.query('BEGIN');
+    const empRes = await client.query(`SELECT id, team_id, is_active, role FROM users WHERE id = $1 FOR UPDATE`, [data.assigned_to]);
+    if (empRes.rows.length === 0 || !empRes.rows[0].is_active || !['EMPLOYEE', 'TEAM_LEADER', 'MANAGER', 'JUNIOR_MANAGER'].includes(empRes.rows[0].role)) {
+      await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Assigned active employee or team leader not found' });
     }
     const emp = empRes.rows[0];
@@ -126,11 +136,17 @@ router.post('/', requireRole('HR', 'TEAM_LEADER'), async (req, res, next) => {
     if (req.user.role === 'TEAM_LEADER') {
       const managesTeam = await isTeamLeaderOf(req.user.id, emp.team_id);
       if (!managesTeam && emp.id !== req.user.id) {
+        await client.query('ROLLBACK');
         return res.status(403).json({ error: 'Team Leaders can only assign tasks to their own team members' });
       }
     }
+    if ((req.user.role === 'MANAGER' || req.user.role === 'JUNIOR_MANAGER') &&
+        !(await canAccessUser(client, req.user, emp.id))) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'You can only assign tasks to your direct or indirect reports' });
+    }
 
-    const result = await db.query(
+    const result = await client.query(
       `INSERT INTO tasks (title, description, assigned_to, assigned_by, team_id, project_id, target_minutes, priority, due_date)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        RETURNING *`,
@@ -146,9 +162,19 @@ router.post('/', requireRole('HR', 'TEAM_LEADER'), async (req, res, next) => {
         data.due_date || null,
       ]
     );
+    await recordAudit(client, req, {
+      action: 'task.created',
+      entityType: 'task',
+      entityId: result.rows[0].id,
+      after: result.rows[0],
+    });
+    await client.query('COMMIT');
     res.status(201).json({ task: result.rows[0] });
   } catch (err) {
+    if (client) await client.query('ROLLBACK').catch(() => {});
     next(err);
+  } finally {
+    client?.release();
   }
 });
 
@@ -162,7 +188,7 @@ const updateTaskSchema = z.object({
   due_date: taskDate.optional().nullable(),
 });
 
-router.patch('/:id', requireRole('HR', 'TEAM_LEADER'), async (req, res, next) => {
+router.patch('/:id', requireRole('HR', 'TEAM_LEADER', 'MANAGER', 'JUNIOR_MANAGER'), async (req, res, next) => {
   let client;
   try {
     client = await db.pool.connect();
@@ -184,6 +210,11 @@ router.patch('/:id', requireRole('HR', 'TEAM_LEADER'), async (req, res, next) =>
         return res.status(403).json({ error: 'You can only update tasks within your own team' });
       }
     }
+    if ((req.user.role === 'MANAGER' || req.user.role === 'JUNIOR_MANAGER') &&
+        !(await canAccessUser(client, req.user, existing.assigned_to))) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'You can only update tasks assigned within your reporting hierarchy' });
+    }
 
     const fields = [];
     const params = [];
@@ -194,13 +225,18 @@ router.patch('/:id', requireRole('HR', 'TEAM_LEADER'), async (req, res, next) =>
         [data.assigned_to]
       );
       const assignee = assigneeRes.rows[0];
-      if (!assignee || !assignee.is_active || !['EMPLOYEE', 'TEAM_LEADER'].includes(assignee.role)) {
+      if (!assignee || !assignee.is_active || !['EMPLOYEE', 'TEAM_LEADER', 'MANAGER', 'JUNIOR_MANAGER'].includes(assignee.role)) {
         await client.query('ROLLBACK');
         return res.status(400).json({ error: 'Assignee must be an active employee or team leader' });
       }
       if (req.user.role === 'TEAM_LEADER' && (!existing.team_id || assignee.team_id !== existing.team_id)) {
         await client.query('ROLLBACK');
         return res.status(403).json({ error: 'Team Leaders can only assign tasks to employees in their team' });
+      }
+      if ((req.user.role === 'MANAGER' || req.user.role === 'JUNIOR_MANAGER') &&
+          !(await canAccessUser(client, req.user, assignee.id))) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ error: 'You can only assign tasks within your reporting hierarchy' });
       }
       if (existing.assigned_to !== assignee.id) {
         const activeTimer = await client.query(
@@ -254,6 +290,13 @@ router.patch('/:id', requireRole('HR', 'TEAM_LEADER'), async (req, res, next) =>
       `UPDATE tasks SET ${fields.join(', ')}, updated_at = NOW() WHERE id = $${params.length} RETURNING *`,
       params
     );
+    await recordAudit(client, req, {
+      action: 'task.updated',
+      entityType: 'task',
+      entityId: id,
+      before: existing,
+      after: result.rows[0],
+    });
     await client.query('COMMIT');
     res.json({ task: result.rows[0] });
   } catch (err) {
@@ -264,7 +307,7 @@ router.patch('/:id', requireRole('HR', 'TEAM_LEADER'), async (req, res, next) =>
   }
 });
 
-router.delete('/:id', requireRole('HR', 'TEAM_LEADER'), async (req, res, next) => {
+router.delete('/:id', requireRole('HR', 'TEAM_LEADER', 'MANAGER', 'JUNIOR_MANAGER'), async (req, res, next) => {
   let client;
   try {
     client = await db.pool.connect();
@@ -285,6 +328,11 @@ router.delete('/:id', requireRole('HR', 'TEAM_LEADER'), async (req, res, next) =
         return res.status(403).json({ error: 'You can only delete tasks within your own team' });
       }
     }
+    if ((req.user.role === 'MANAGER' || req.user.role === 'JUNIOR_MANAGER') &&
+        !(await canAccessUser(client, req.user, existing.assigned_to))) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'You can only archive tasks assigned within your reporting hierarchy' });
+    }
 
     const activeTimer = await client.query(`SELECT 1 FROM time_logs WHERE task_id = $1 AND ended_at IS NULL LIMIT 1`, [id]);
     if (activeTimer.rows.length) {
@@ -293,6 +341,14 @@ router.delete('/:id', requireRole('HR', 'TEAM_LEADER'), async (req, res, next) =
     }
 
     await client.query(`UPDATE tasks SET archived_at = NOW(), updated_at = NOW() WHERE id = $1`, [id]);
+    const archived = await client.query(`SELECT * FROM tasks WHERE id = $1`, [id]);
+    await recordAudit(client, req, {
+      action: 'task.archived',
+      entityType: 'task',
+      entityId: id,
+      before: existing,
+      after: archived.rows[0],
+    });
     await client.query('COMMIT');
     res.json({ message: 'Task archived; time history retained' });
   } catch (err) {

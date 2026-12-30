@@ -11,6 +11,7 @@ export default function PoliciesPage() {
     shift_start_time: '10:00',
     shift_end_time: '19:00',
     grace_minutes: 15,
+    company_timezone: 'Asia/Kolkata',
     updated_at: null,
   });
   const [loading, setLoading] = useState(true);
@@ -42,6 +43,7 @@ export default function PoliciesPage() {
         shift_start_time: form.shift_start_time,
         shift_end_time: form.shift_end_time,
         grace_minutes: Number(form.grace_minutes),
+        company_timezone: form.company_timezone,
       });
       setForm(res.data.policy);
       setSuccess('Company HR policies updated and enforced across all employees.');
@@ -150,7 +152,7 @@ export default function PoliciesPage() {
               <span className="text-xs font-semibold text-slate-500">Enforced Monthly</span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1.5">Regularizations / Month</label>
                 <input
@@ -194,6 +196,18 @@ export default function PoliciesPage() {
                   className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm font-semibold"
                 />
                 <p className="text-[11px] text-slate-400 mt-1">Allowed late check-in buffer</p>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1.5">Company Timezone</label>
+                <input
+                  type="text"
+                  required
+                  value={form.company_timezone || 'Asia/Kolkata'}
+                  onChange={(e) => setForm({ ...form, company_timezone: e.target.value })}
+                  placeholder="Asia/Kolkata"
+                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm font-semibold"
+                />
+                <p className="text-[11px] text-slate-400 mt-1">IANA name, e.g. Asia/Kolkata</p>
               </div>
             </div>
 

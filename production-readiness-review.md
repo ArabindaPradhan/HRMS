@@ -73,6 +73,8 @@ Current open P1/P2 work: define company timezone and abandoned-timer correction,
 
 **Latest verification update:** `node --check` passed for backend source/tests and Electron files; all backend route/bootstrap modules loaded; frontend Vite build passed; Windows NSIS packaging passed with a 121,453,609-byte unsigned installer. Backend, frontend, and desktop `npm audit` each reported zero vulnerabilities. The local PostgreSQL container is ready but contains no `_test` database, so integration assertions remain unrun.
 
+**Implementation follow-up (2026-12-30):** Versioned migrations, company timezone handling, an append-only audit log, auth-version invalidation, atomic regularization quota checks, cross-year leave quota checks, a web password-change flow, and an HR stale-timer review queue have since been added. Stale timers are flagged after 120 seconds and require an HR-entered duration and reason to close. These changes have not yet been exercised against a disposable PostgreSQL database or deployed.
+
 - `frontend`: `npm.cmd run build` — **passed** (Vite production bundle built).
 - `desktop`: `node --check` on `main.js`, `preload.js`, and `renderer/app.js` — **passed**.
 - `backend`: `npm.cmd test` — **blocked/failed** with `Test server failed to start` from `backend/tests/integration.test.js`; no scenario assertions ran. Diagnose child-process startup/DB availability and capture its stderr before treating this suite as a valid release gate.

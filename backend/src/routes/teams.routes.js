@@ -2,6 +2,7 @@ const express = require('express');
 const { z } = require('zod');
 const db = require('../config/db');
 const { authenticate, requireRole } = require('../middleware/auth');
+const { recordAudit } = require('../utils/audit');
 
 const router = express.Router();
 router.use(authenticate);
@@ -59,6 +60,12 @@ router.post('/', requireRole('HR'), async (req, res, next) => {
     if (data.leader_id) {
       await client.query(`UPDATE users SET team_id = $1, updated_at = NOW() WHERE id = $2`, [team.id, data.leader_id]);
     }
+    await recordAudit(client, req, {
+      action: 'team.created',
+      entityType: 'team',
+      entityId: team.id,
+      after: team,
+    });
     await client.query('COMMIT');
     res.status(201).json({ team });
   } catch (err) {
@@ -83,7 +90,7 @@ router.patch('/:id', requireRole('HR'), async (req, res, next) => {
     const data = updateTeamSchema.parse(req.body);
     client = await db.pool.connect();
     await client.query('BEGIN');
-    const current = await client.query(`SELECT leader_id FROM teams WHERE id = $1 FOR UPDATE`, [id]);
+    const current = await client.query(`SELECT * FROM teams WHERE id = $1 FOR UPDATE`, [id]);
     if (!current.rows.length) {
       await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Team not found' });
@@ -125,6 +132,13 @@ router.patch('/:id', requireRole('HR'), async (req, res, next) => {
         await client.query(`UPDATE users SET team_id = $1, updated_at = NOW() WHERE id = $2`, [id, data.leader_id]);
       }
     }
+    await recordAudit(client, req, {
+      action: 'team.updated',
+      entityType: 'team',
+      entityId: id,
+      before: current.rows[0],
+      after: result.rows[0],
+    });
     await client.query('COMMIT');
     res.json({ team: result.rows[0] });
   } catch (err) {
@@ -160,6 +174,13 @@ router.post('/:id/members', requireRole('HR', 'TEAM_LEADER'), async (req, res, n
       return res.status(409).json({ error: 'Only HR can transfer an employee from another team' });
     }
     await client.query(`UPDATE users SET team_id = $1, updated_at = NOW() WHERE id = $2`, [teamId, user_id]);
+    await recordAudit(client, req, {
+      action: 'team.member_added',
+      entityType: 'user',
+      entityId: user_id,
+      before: { team_id: member.rows[0].team_id },
+      after: { team_id: teamId },
+    });
     await client.query('COMMIT');
     res.json({ message: 'Member added to team' });
   } catch (err) {
@@ -192,6 +213,13 @@ router.delete('/:id/members/:userId', requireRole('HR', 'TEAM_LEADER'), async (r
       await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Team member not found' });
     }
+    await recordAudit(client, req, {
+      action: 'team.member_removed',
+      entityType: 'user',
+      entityId: userId,
+      before: { team_id: teamId },
+      after: { team_id: null },
+    });
     await client.query('COMMIT');
     res.json({ message: 'Member removed from team' });
   } catch (err) {

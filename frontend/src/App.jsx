@@ -10,12 +10,15 @@ import TasksPage from './pages/TasksPage';
 import AttendancePage from './pages/AttendancePage';
 import LeavesPage from './pages/LeavesPage';
 import PoliciesPage from './pages/PoliciesPage';
+import AuditPage from './pages/AuditPage';
+import TimerReviewPage from './pages/TimerReviewPage';
+import OrganizationPage from './pages/OrganizationPage';
 
 function ProtectedRoute({ children, roles }) {
   const { user, loading } = useAuth();
   if (loading) return <div className="p-8 text-sm text-slate-500">Loading...</div>;
   if (!user) return <Navigate to="/login" replace />;
-  if (roles && !roles.includes(user.role)) return <Navigate to="/" replace />;
+  if (roles && user.role !== 'OWNER' && !roles.includes(user.role)) return <Navigate to="/" replace />;
   return children;
 }
 
@@ -35,10 +38,11 @@ export default function App() {
             }
           >
             <Route index element={<DashboardPage />} />
+            <Route path="organization" element={<OrganizationPage />} />
             <Route
               path="employees"
               element={
-                <ProtectedRoute roles={['HR', 'TEAM_LEADER']}>
+                <ProtectedRoute roles={['HR', 'TEAM_LEADER', 'MANAGER', 'JUNIOR_MANAGER']}>
                   <EmployeesPage />
                 </ProtectedRoute>
               }
@@ -59,6 +63,22 @@ export default function App() {
               element={
                 <ProtectedRoute roles={['HR']}>
                   <PoliciesPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="audit"
+              element={
+                <ProtectedRoute roles={['HR']}>
+                  <AuditPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="timer-review"
+              element={
+                <ProtectedRoute roles={['HR']}>
+                  <TimerReviewPage />
                 </ProtectedRoute>
               }
             />

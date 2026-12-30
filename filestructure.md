@@ -84,5 +84,10 @@ HRMS/
 - `backend/.env.example` — development values and a dedicated `hrms_test` URL template.
 - `backend/src/db/bootstrap-admin.js` — one-time first HR account bootstrap for an empty users table.
 - `backend/src/middleware/rateLimit.js` — login throttling.
+- `backend/src/db/migrations/` — numbered SQL changes tracked in `schema_migrations` and applied under a PostgreSQL advisory lock.
+- `backend/src/utils/audit.js` and `backend/src/routes/audit.routes.js` — transactional audit writer and HR-only audit endpoint.
+- `backend/src/utils/companyTime.js` — company timezone validation and work-date helpers.
+- `frontend/src/pages/AuditPage.jsx` — HR-only audit log viewer.
+- `frontend/src/pages/TimerReviewPage.jsx` — HR queue for stale timers and explicit duration corrections.
 - `backend/tests/setup.js` — safe schema and demo fixture setup for a dedicated `_test` database.
 - `production-readiness-review.md` — findings, remediation status, and remaining release gates.

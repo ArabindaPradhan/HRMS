@@ -7,6 +7,7 @@ const db = require('../config/db');
 const env = require('../config/env');
 const { authenticate } = require('../middleware/auth');
 const rateLimit = require('../middleware/rateLimit');
+const { recordAudit } = require('../utils/audit');
 
 const router = express.Router();
 const dummyPasswordHash = bcrypt.hashSync('not-a-real-account-password', 12);
@@ -20,12 +21,16 @@ function hashToken(rawToken) {
 }
 
 function signAccessToken(user) {
-  return jwt.sign({ sub: user.id, role: user.role }, env.jwtSecret, {
+  return jwt.sign({ sub: user.id, role: user.role, ver: user.auth_version || 0 }, env.jwtSecret, {
     expiresIn: env.jwtExpiresIn,
   });
 }
 
 async function issueRefreshToken(userId) {
+  await db.query(
+    `DELETE FROM refresh_tokens
+     WHERE expires_at < NOW() OR revoked_at < NOW() - INTERVAL '30 days'`
+  );
   const rawToken = crypto.randomBytes(48).toString('hex');
   const tokenHash = hashToken(rawToken);
   const expiresAt = new Date(Date.now() + env.refreshTokenDays * 24 * 60 * 60 * 1000);
@@ -42,6 +47,18 @@ async function issueRefreshToken(userId) {
 function cookieRefreshToken(req) {
   const entry = (req.headers.cookie || '').split(';').map((part) => part.trim()).find((part) => part.startsWith('hrms_refresh='));
   return entry ? decodeURIComponent(entry.slice('hrms_refresh='.length)) : null;
+}
+
+function hasRefreshCookie(req) {
+  return /(?:^|;)\s*hrms_refresh=/.test(req.headers.cookie || '');
+}
+
+function requireAllowedCookieOrigin(req, res) {
+  if (!hasRefreshCookie(req)) return true;
+  const origin = req.get('origin');
+  if (origin && env.corsOrigins.includes(origin)) return true;
+  res.status(403).json({ error: 'Request origin is not allowed for cookie authentication' });
+  return false;
 }
 
 function setRefreshCookie(res, token, maxAgeSeconds) {
@@ -99,6 +116,7 @@ router.post('/login', rateLimit({ windowMs: 15 * 60 * 1000, max: 10, message: 'T
 });
 
 router.post('/refresh', async (req, res, next) => {
+  if (!requireAllowedCookieOrigin(req, res)) return;
   let client;
   try {
     client = await db.pool.connect();
@@ -110,7 +128,7 @@ router.post('/refresh', async (req, res, next) => {
     await client.query('BEGIN');
     const result = await client.query(
       `SELECT rt.id AS rt_id, rt.user_id, rt.expires_at, rt.revoked_at,
-              u.id, u.employee_code, u.name, u.email, u.role, u.designation, u.department, u.team_id, u.is_active,
+              u.id, u.employee_code, u.name, u.email, u.role, u.designation, u.department, u.team_id, u.is_active, u.auth_version,
               t.name AS team_name
        FROM refresh_tokens rt
        JOIN users u ON rt.user_id = u.id
@@ -139,6 +157,10 @@ router.post('/refresh', async (req, res, next) => {
       `INSERT INTO refresh_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, $3)`,
       [row.user_id, hashToken(newRefreshToken), new Date(Date.now() + env.refreshTokenDays * 24 * 60 * 60 * 1000)]
     );
+    await client.query(
+      `DELETE FROM refresh_tokens
+       WHERE expires_at < NOW() OR revoked_at < NOW() - INTERVAL '30 days'`
+    );
 
     const safeUser = {
       id: row.id,
@@ -150,6 +172,7 @@ router.post('/refresh', async (req, res, next) => {
       department: row.department,
       team_id: row.team_id,
       is_active: row.is_active,
+      auth_version: row.auth_version,
       team_name: row.team_name,
     };
 
@@ -168,6 +191,7 @@ router.post('/refresh', async (req, res, next) => {
 });
 
 router.post('/logout', async (req, res, next) => {
+  if (!requireAllowedCookieOrigin(req, res)) return;
   try {
     const refreshToken = req.body?.refreshToken || cookieRefreshToken(req);
     if (refreshToken) {
@@ -204,33 +228,54 @@ const changePasswordSchema = z.object({
 });
 
 router.post('/change-password', authenticate, async (req, res, next) => {
+  let client;
   try {
     const { currentPassword, newPassword } = changePasswordSchema.parse(req.body);
-    const result = await db.query(`SELECT password_hash FROM users WHERE id = $1`, [req.user.id]);
+    client = await db.pool.connect();
+    await client.query('BEGIN');
+    const result = await client.query(`SELECT password_hash FROM users WHERE id = $1 FOR UPDATE`, [req.user.id]);
     const valid = await bcrypt.compare(currentPassword, result.rows[0].password_hash);
     if (!valid) {
+      await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Current password is incorrect' });
     }
-    if (newPassword === currentPassword) return res.status(400).json({ error: 'New password must differ from the current password' });
+    if (newPassword === currentPassword) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'New password must differ from the current password' });
+    }
     const newHash = await bcrypt.hash(newPassword, 12);
-    await db.query(`UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2`, [
+    const updated = await client.query(`UPDATE users SET password_hash = $1, auth_version = auth_version + 1, updated_at = NOW() WHERE id = $2 RETURNING id, auth_version`, [
       newHash,
       req.user.id,
     ]);
     // Revoke existing refresh tokens on password change
-    await db.query(
+    await client.query(
       `UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`,
       [req.user.id]
     );
+    await recordAudit(client, req, {
+      action: 'account.password_changed',
+      entityType: 'user',
+      entityId: updated.rows[0].id,
+      after: { auth_version: updated.rows[0].auth_version },
+    });
+    await client.query('COMMIT');
     res.json({ message: 'Password updated successfully' });
   } catch (err) {
+    if (client) await client.query('ROLLBACK').catch(() => {});
     next(err);
+  } finally {
+    client?.release();
   }
 });
 
 // Issue a 60-second single-use handoff code for opening the Web Portal from Electron
 router.post('/desktop-handoff', authenticate, async (req, res, next) => {
   try {
+    await db.query(
+      `DELETE FROM desktop_handoffs
+       WHERE expires_at < NOW() OR used_at < NOW() - INTERVAL '30 days'`
+    );
     const rawCode = crypto.randomBytes(32).toString('hex');
     const codeHash = hashToken(rawCode);
     const expiresAt = new Date(Date.now() + 60 * 1000);
@@ -270,7 +315,7 @@ router.post(
 
       const userId = handoffRes.rows[0].user_id;
       const userRes = await db.query(
-        `SELECT u.id, u.employee_code, u.name, u.email, u.role, u.designation, u.department, u.team_id, u.is_active,
+        `SELECT u.id, u.employee_code, u.name, u.email, u.role, u.designation, u.department, u.team_id, u.is_active, u.auth_version,
                 t.name AS team_name
          FROM users u
          LEFT JOIN teams t ON u.team_id = t.id

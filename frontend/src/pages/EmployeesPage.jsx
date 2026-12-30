@@ -1,13 +1,19 @@
 import { useEffect, useState } from 'react';
-import { UserPlus, Search, Loader2 } from 'lucide-react';
+import { UserPlus, Search, Loader2, Pencil, X } from 'lucide-react';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import StatusBadge from '../components/StatusBadge';
 import Pagination from '../components/Pagination';
 
+const ALL_ROLES = ['OWNER', 'HR', 'MANAGER', 'JUNIOR_MANAGER', 'TEAM_LEADER', 'EMPLOYEE'];
+
 export default function EmployeesPage() {
   const { user } = useAuth();
+  const isOwner = user?.role === 'OWNER';
+  const canOnboard = isOwner || user?.role === 'HR';
+
   const [employees, setEmployees] = useState([]);
+  const [allManagers, setAllManagers] = useState([]);
   const [teams, setTeams] = useState([]);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(8);
@@ -15,6 +21,7 @@ export default function EmployeesPage() {
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
   const [showForm, setShowForm] = useState(false);
+
   const [form, setForm] = useState({
     name: '',
     email: '',
@@ -23,19 +30,37 @@ export default function EmployeesPage() {
     designation: '',
     department: '',
     team_id: '',
+    manager_id: '',
   });
+
+  const [editingEmp, setEditingEmp] = useState(null);
+  const [editForm, setEditForm] = useState({
+    name: '',
+    role: 'EMPLOYEE',
+    designation: '',
+    department: '',
+    team_id: '',
+    manager_id: '',
+  });
+
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const loadData = async (targetPage = page, targetLimit = limit) => {
     try {
       const params = { page: targetPage, limit: targetLimit };
       if (roleFilter) params.role = roleFilter;
-      const [empRes, teamRes] = await Promise.all([api.get('/employees', { params }), api.get('/teams')]);
+      const requests = [api.get('/employees', { params }), api.get('/teams')];
+      if (canOnboard) {
+        requests.push(api.get('/employees', { params: { limit: 200, active: 'true' } }));
+      }
+      const [empRes, teamRes, mgrRes] = await Promise.all(requests);
       setEmployees(empRes.data.employees || []);
       if (empRes.data.pagination) setPagination(empRes.data.pagination);
       setTeams(teamRes.data.teams || []);
+      if (mgrRes) setAllManagers(mgrRes.data.employees || []);
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to load employees');
     }
@@ -54,6 +79,7 @@ export default function EmployeesPage() {
       await api.post('/employees', {
         ...form,
         team_id: form.team_id ? Number(form.team_id) : null,
+        manager_id: form.manager_id ? Number(form.manager_id) : null,
       });
       setForm({
         name: '',
@@ -63,14 +89,54 @@ export default function EmployeesPage() {
         designation: '',
         department: '',
         team_id: '',
+        manager_id: '',
       });
       setShowForm(false);
       setSuccess('Employee onboarded successfully.');
-      await loadData();
+      await loadData(1, limit);
+      setPage(1);
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to onboard employee');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const openEditModal = (emp) => {
+    setEditingEmp(emp);
+    setEditForm({
+      name: emp.name || '',
+      role: emp.role || 'EMPLOYEE',
+      designation: emp.designation || '',
+      department: emp.department || '',
+      team_id: emp.team_id ? String(emp.team_id) : '',
+      manager_id: emp.manager_id ? String(emp.manager_id) : '',
+    });
+  };
+
+  const handleSaveEdit = async (e) => {
+    e.preventDefault();
+    if (!editingEmp) return;
+    setError('');
+    setSuccess('');
+    setSavingEdit(true);
+    try {
+      const payload = {
+        name: editForm.name,
+        designation: editForm.designation || null,
+        department: editForm.department || null,
+        team_id: editForm.team_id ? Number(editForm.team_id) : null,
+        manager_id: editForm.manager_id ? Number(editForm.manager_id) : null,
+      };
+      if (isOwner) payload.role = editForm.role;
+      await api.patch(`/employees/${editingEmp.id}`, payload);
+      setSuccess(`Updated ${editForm.name}.`);
+      setEditingEmp(null);
+      await loadData(page, limit);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to update employee');
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -80,7 +146,7 @@ export default function EmployeesPage() {
     try {
       await api.patch(`/employees/${emp.id}`, { is_active: !emp.is_active });
       setSuccess(`${emp.name} is now ${!emp.is_active ? 'Active' : 'Inactive'}.`);
-      await loadData();
+      await loadData(page, limit);
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to update status');
     }
@@ -93,7 +159,7 @@ export default function EmployeesPage() {
     try {
       await api.delete(`/employees/${emp.id}`);
       setSuccess(`${emp.name} deactivated.`);
-      await loadData();
+      await loadData(page, limit);
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to deactivate employee');
     }
@@ -101,13 +167,12 @@ export default function EmployeesPage() {
 
   const filtered = employees.filter((e) => {
     const q = search.toLowerCase();
-    const matchesSearch =
+    return (
       !q ||
       e.name.toLowerCase().includes(q) ||
       e.email.toLowerCase().includes(q) ||
-      (e.employee_code || '').toLowerCase().includes(q);
-    const matchesRole = !roleFilter || e.role === roleFilter;
-    return matchesSearch && matchesRole;
+      (e.employee_code || '').toLowerCase().includes(q)
+    );
   });
 
   return (
@@ -116,12 +181,12 @@ export default function EmployeesPage() {
         <div>
           <h2 className="text-xl font-bold text-slate-900">Employee Directory</h2>
           <p className="text-sm text-slate-500">
-            {user?.role === 'HR'
-              ? `${employees.length} total employees across company teams`
-              : `${employees.length} members in your team`}
+            {canOnboard
+              ? `${pagination.total} people · Onboard staff, assign roles, and set reporting lines`
+              : `${pagination.total} people in your reporting or team scope`}
           </p>
         </div>
-        {user?.role === 'HR' && (
+        {canOnboard && (
           <button
             onClick={() => setShowForm((v) => !v)}
             className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold shadow-xs cursor-pointer"
@@ -143,13 +208,13 @@ export default function EmployeesPage() {
         </div>
       )}
 
-      {user?.role === 'HR' && showForm && (
+      {canOnboard && showForm && (
         <form
           onSubmit={handleCreate}
           className="bg-white rounded-xl border border-slate-200 p-5 space-y-4 shadow-xs"
         >
-          <h3 className="font-semibold text-slate-900">Onboard New Employee</h3>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <h3 className="font-semibold text-slate-900">Onboard New Person</h3>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
             <input
               required
               placeholder="Full Name"
@@ -179,14 +244,22 @@ export default function EmployeesPage() {
               onChange={(e) => setForm({ ...form, role: e.target.value })}
               className="px-3.5 py-2 border border-slate-300 rounded-xl text-sm"
             >
-              <option value="EMPLOYEE">Employee</option>
-              <option value="TEAM_LEADER">Team Leader</option>
-              <option value="HR">HR</option>
+              {(isOwner ? ALL_ROLES : ['EMPLOYEE']).map((r) => (
+                <option key={r} value={r}>
+                  {r.replace(/_/g, ' ')}
+                </option>
+              ))}
             </select>
             <input
-              placeholder="Designation (e.g. Frontend Dev)"
+              placeholder="Designation (e.g. Senior Engineer)"
               value={form.designation}
               onChange={(e) => setForm({ ...form, designation: e.target.value })}
+              className="px-3.5 py-2 border border-slate-300 rounded-xl text-sm"
+            />
+            <input
+              placeholder="Department (e.g. Engineering)"
+              value={form.department}
+              onChange={(e) => setForm({ ...form, department: e.target.value })}
               className="px-3.5 py-2 border border-slate-300 rounded-xl text-sm"
             />
             <select
@@ -198,6 +271,18 @@ export default function EmployeesPage() {
               {teams.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={form.manager_id}
+              onChange={(e) => setForm({ ...form, manager_id: e.target.value })}
+              className="px-3.5 py-2 border border-slate-300 rounded-xl text-sm"
+            >
+              <option value="">-- Reports To (Optional) --</option>
+              {allManagers.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} ({m.role.replace(/_/g, ' ')})
                 </option>
               ))}
             </select>
@@ -236,13 +321,18 @@ export default function EmployeesPage() {
         </div>
         <select
           value={roleFilter}
-          onChange={(e) => { setRoleFilter(e.target.value); setPage(1); }}
+          onChange={(e) => {
+            setRoleFilter(e.target.value);
+            setPage(1);
+          }}
           className="px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm"
         >
           <option value="">All Roles</option>
-          <option value="HR">HR</option>
-          <option value="TEAM_LEADER">Team Leader</option>
-          <option value="EMPLOYEE">Employee</option>
+          {ALL_ROLES.map((r) => (
+            <option key={r} value={r}>
+              {r.replace(/_/g, ' ')}
+            </option>
+          ))}
         </select>
       </div>
 
@@ -250,67 +340,77 @@ export default function EmployeesPage() {
         <div className="overflow-auto h-[calc(100vh-330px)] min-h-[300px]">
           <table className="w-full text-sm text-left">
             <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500 sticky top-0 z-10">
-            <tr>
-              <th className="px-4 py-3">Employee</th>
-              <th className="px-4 py-3">Role</th>
-              <th className="px-4 py-3">Designation</th>
-              <th className="px-4 py-3">Team</th>
-              <th className="px-4 py-3">Status</th>
-              {user?.role === 'HR' && <th className="px-4 py-3 text-right">Actions</th>}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {filtered.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-12 text-center text-slate-400">
-                  No employees match your filters.
-                </td>
+                <th className="px-4 py-3">Employee</th>
+                <th className="px-4 py-3">Role</th>
+                <th className="px-4 py-3">Reports To</th>
+                <th className="px-4 py-3">Team</th>
+                <th className="px-4 py-3">Status</th>
+                {canOnboard && <th className="px-4 py-3 text-right">Actions</th>}
               </tr>
-            ) : (
-              filtered.map((emp) => (
-                <tr key={emp.id} className="hover:bg-slate-50/70">
-                  <td className="px-4 py-3">
-                    <p className="font-semibold text-slate-900">{emp.name}</p>
-                    <p className="text-xs text-slate-500">
-                      <span className="font-mono">{emp.employee_code}</span> · {emp.email}
-                    </p>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-12 text-center text-slate-400">
+                    No employees match your filters.
                   </td>
-                  <td className="px-4 py-3">
-                    <StatusBadge value={emp.role} />
-                  </td>
-                  <td className="px-4 py-3 text-slate-600">{emp.designation || '—'}</td>
-                  <td className="px-4 py-3 text-slate-600">{emp.team_name || 'Unassigned'}</td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-                        emp.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
-                      }`}
-                    >
-                      {emp.is_active ? 'Active' : 'Inactive'}
-                    </span>
-                  </td>
-                  {user?.role === 'HR' && (
-                    <td className="px-4 py-3 text-right space-x-3">
-                      <button
-                        onClick={() => toggleActive(emp)}
-                        className="text-xs font-medium text-indigo-600 hover:underline cursor-pointer"
-                      >
-                        {emp.is_active ? 'Disable' : 'Enable'}
-                      </button>
-                      {emp.is_active && (
-                        <button
-                          onClick={() => handleDeactivate(emp)}
-                          className="text-xs font-medium text-rose-600 hover:underline cursor-pointer"
-                        >
-                          Deactivate
-                        </button>
-                      )}
-                    </td>
-                  )}
                 </tr>
-              ))
-            )}
-          </tbody>
+              ) : (
+                filtered.map((emp) => (
+                  <tr key={emp.id} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-3">
+                      <p className="font-semibold text-slate-900">{emp.name}</p>
+                      <p className="text-xs text-slate-500">
+                        <span className="font-mono">{emp.employee_code}</span> · {emp.designation || emp.email}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3">
+                      <StatusBadge value={emp.role} />
+                    </td>
+                    <td className="px-4 py-3 text-slate-600">{emp.manager_name || '—'}</td>
+                    <td className="px-4 py-3 text-slate-600">{emp.team_name || 'Unassigned'}</td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
+                          emp.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                        }`}
+                      >
+                        {emp.is_active ? 'Active' : 'Inactive'}
+                      </span>
+                    </td>
+                    {canOnboard && (
+                      <td className="px-4 py-3 text-right space-x-2.5">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(emp)}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:text-indigo-700 cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleActive(emp)}
+                          className="text-xs font-medium text-indigo-600 hover:underline cursor-pointer"
+                        >
+                          {emp.is_active ? 'Disable' : 'Enable'}
+                        </button>
+                        {emp.is_active && emp.id !== user?.id && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeactivate(emp)}
+                            className="text-xs font-medium text-rose-600 hover:underline cursor-pointer"
+                          >
+                            Deactivate
+                          </button>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                ))
+              )}
+            </tbody>
           </table>
         </div>
         <Pagination
@@ -319,9 +419,129 @@ export default function EmployeesPage() {
           total={pagination.total}
           limit={limit}
           onPageChange={(p) => setPage(p)}
-          onLimitChange={(nextLimit) => { setLimit(nextLimit); setPage(1); }}
+          onLimitChange={(nextLimit) => {
+            setLimit(nextLimit);
+            setPage(1);
+          }}
         />
       </div>
+
+      {/* Edit Employee / Role / Reporting Line Modal */}
+      {editingEmp && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 px-4">
+          <div className="w-full max-w-lg bg-white rounded-2xl border border-slate-200 shadow-xl p-6">
+            <div className="flex items-start justify-between gap-3 mb-4">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900">Edit Employee</h3>
+                <p className="text-xs text-slate-500 mt-0.5">{editingEmp.email}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingEmp(null)}
+                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEdit} className="space-y-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Full Name</label>
+                  <input
+                    required
+                    value={editForm.name}
+                    onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
+                  />
+                </div>
+                {isOwner && (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Access Role</label>
+                    <select
+                      value={editForm.role}
+                      onChange={(e) => setEditForm({ ...editForm, role: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
+                    >
+                      {ALL_ROLES.map((r) => (
+                        <option key={r} value={r}>
+                          {r.replace(/_/g, ' ')}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Designation</label>
+                  <input
+                    value={editForm.designation}
+                    onChange={(e) => setEditForm({ ...editForm, designation: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Department</label>
+                  <input
+                    value={editForm.department}
+                    onChange={(e) => setEditForm({ ...editForm, department: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Team</label>
+                  <select
+                    value={editForm.team_id}
+                    onChange={(e) => setEditForm({ ...editForm, team_id: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
+                  >
+                    <option value="">-- No Team --</option>
+                    {teams.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Reports To</label>
+                  <select
+                    value={editForm.manager_id}
+                    onChange={(e) => setEditForm({ ...editForm, manager_id: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
+                  >
+                    <option value="">-- Top / No Manager --</option>
+                    {allManagers
+                      .filter((m) => m.id !== editingEmp.id)
+                      .map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name} ({m.role.replace(/_/g, ' ')})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setEditingEmp(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-sm text-slate-600 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold disabled:opacity-60 cursor-pointer"
+                >
+                  {savingEdit && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {savingEdit ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

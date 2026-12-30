@@ -20,7 +20,7 @@ Authorization: Bearer <jwt_token>
 }
 ```
 
-Login is throttled per source address and normalized email. Web refresh credentials use a Secure, HttpOnly, SameSite cookie in production; access tokens are short-lived and held in browser memory. Desktop refresh credentials are returned only to the Electron client, which stores them through the OS credential encryption service.
+Login is throttled per source address and normalized email. Web refresh credentials use a Secure, HttpOnly, SameSite cookie in production; cookie-backed refresh/logout calls require an allowed `Origin`; access tokens are short-lived and held in browser memory. Desktop refresh credentials are returned only to the Electron client, which stores them through the OS credential encryption service.
 
 ---
 
@@ -85,6 +85,8 @@ Login is throttled per source address and normalized email. Web refresh credenti
 | `POST` | `/api/timers/heartbeat` | Authenticated | Update `last_heartbeat` for `{ time_log_id }`. |
 | `POST` | `/api/timers/stop` | Authenticated | Stop active timer `{ time_log_id, mark_completed?: boolean, notes?: string }`. Computes `duration_seconds` on server. |
 | `GET` | `/api/timers/logs` | Authenticated | List time logs (`EMPLOYEE`: own; `TEAM_LEADER`: team; `HR`: all). |
+| `GET` | `/api/timers/review` | `HR` | List active timers with no heartbeat for at least 120 seconds. No timer is changed automatically. |
+| `POST` | `/api/timers/review/:id` | `HR` | Close a stale timer with `{ duration_seconds, reason }`. Records reviewer, review time, reason, and before/after values in the audit log; does not complete the task. |
 
 ---
 
@@ -122,8 +124,8 @@ Login is throttled per source address and normalized email. Web refresh credenti
 
 | Method | Endpoint | Access | Description |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/policies` | Authenticated | Get company leave quotas, monthly regularization limit, and shift timings. |
-| `PATCH` | `/api/policies` | `HR` | Update company leave quotas, `regularizations_per_month`, and shift schedule. |
+| `GET` | `/api/policies` | Authenticated | Get company leave quotas, monthly regularization limit, shift timings, and IANA company timezone. |
+| `PATCH` | `/api/policies` | `HR` | Update company leave quotas, `regularizations_per_month`, shift schedule, and `company_timezone`. |
 
 ---
 
@@ -132,8 +134,8 @@ Login is throttled per source address and normalized email. Web refresh credenti
 | Method | Endpoint | Access | Description |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/regularizations` | Authenticated | List regularization requests + current user's monthly quota usage. |
-| `POST` | `/api/regularizations` | Authenticated | Apply for regularization `{ work_date, requested_check_in, requested_check_out, reason }` (enforces monthly limit). |
-| `PATCH` | `/api/regularizations/:id` | `HR`, `TEAM_LEADER` | Approve or reject `{ status: "APPROVED" \| "REJECTED", review_note }`. Approval updates `attendance` atomically. |
+| `POST` | `/api/regularizations` | Authenticated | Apply for regularization `{ work_date, requested_check_in, requested_check_out, reason }`. Dates and local `HH:mm` times are validated; request times use the configured company timezone; the monthly limit is enforced atomically. |
+| `PATCH` | `/api/regularizations/:id` | `HR`, `TEAM_LEADER` | Approve or reject `{ status: "APPROVED" \| "REJECTED", review_note }`. Approval updates `attendance` and records before/after values in the audit log. |
 
 ---
 
@@ -141,9 +143,15 @@ Login is throttled per source address and normalized email. Web refresh credenti
 
 | Method | Endpoint | Access | Description |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/reports/summary` | Authenticated | Role-specific KPIs (total employees, active timers, tasks within time vs exceeded, pending leaves, today's attendance). |
+| `GET` | `/api/reports/summary` | Authenticated | Role-specific KPIs (total employees, active timers, tasks within time vs exceeded, pending leaves, today's attendance in the company timezone). |
 
-## 9. Health and bootstrap
+## 12. Audit Log (`/api/audit`)
+
+| Method | Endpoint | Access | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/audit` | `HR` | Paginated append-only history of employee, team, task, timer, leave, attendance, regularization, and policy changes. Supports `?page=&limit=&entity_type=`. |
+
+## 13. Health and bootstrap
 
 | Method | Endpoint | Access | Description |
 | :--- | :--- | :--- | :--- |

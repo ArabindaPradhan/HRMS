@@ -2,6 +2,9 @@ const express = require('express');
 const { z } = require('zod');
 const db = require('../config/db');
 const { authenticate, requireRole } = require('../middleware/auth');
+const { recordAudit } = require('../utils/audit');
+const { getCompanyToday } = require('../utils/companyTime');
+const { scopeForUser, canAccessUser } = require('../utils/accessScope');
 
 const router = express.Router();
 router.use(authenticate);
@@ -17,15 +20,9 @@ router.get('/', async (req, res, next) => {
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
     const offset = (page - 1) * limit;
 
-    const params = [];
-    let where = '';
-    if (req.user.role === 'EMPLOYEE') {
-      params.push(req.user.id);
-      where = `WHERE r.user_id = $1`;
-    } else if (req.user.role === 'TEAM_LEADER') {
-      params.push(req.user.id);
-      where = `WHERE u.team_id IN (SELECT id FROM teams WHERE leader_id = $1) OR r.user_id = $1`;
-    }
+    const scope = scopeForUser(req.user, 'r.user_id');
+    const params = [...scope.params];
+    const where = `WHERE ${scope.sql}`;
 
     const countRes = await db.query(
       `SELECT COUNT(*)::int AS total FROM attendance_regularizations r JOIN users u ON r.user_id = u.id ${where}`,
@@ -47,13 +44,14 @@ router.get('/', async (req, res, next) => {
 
     const policyRes = await db.query(`SELECT regularizations_per_month FROM hr_policies WHERE id = 1`);
     const monthlyLimit = policyRes.rows[0]?.regularizations_per_month ?? 3;
+    const { workDate } = await getCompanyToday(db);
     const usedRes = await db.query(
       `SELECT COUNT(*)::int AS used
        FROM attendance_regularizations
        WHERE user_id = $1
          AND status IN ('PENDING', 'APPROVED')
-         AND DATE_TRUNC('month', work_date) = DATE_TRUNC('month', CURRENT_DATE)`,
-      [req.user.id]
+         AND DATE_TRUNC('month', work_date) = DATE_TRUNC('month', $2::date)`,
+      [req.user.id, workDate]
     );
 
     res.json({
@@ -70,24 +68,34 @@ router.get('/', async (req, res, next) => {
   }
 });
 
+const calendarDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.getUTCFullYear() > 0 && date.toISOString().slice(0, 10) === value;
+}, 'Invalid calendar date');
+const localTime = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'Time must be a valid HH:mm value');
+
 const applySchema = z.object({
-  work_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  requested_check_in: z.string().regex(/^\d{2}:\d{2}$/),
-  requested_check_out: z.string().regex(/^\d{2}:\d{2}$/),
+  work_date: calendarDate,
+  requested_check_in: localTime,
+  requested_check_out: localTime,
   reason: z.string().trim().min(3).max(500),
 });
 
 router.post('/', async (req, res, next) => {
+  let client;
   try {
     const data = applySchema.parse(req.body);
     if (data.requested_check_out <= data.requested_check_in) {
       return res.status(400).json({ error: 'Check-out time must be after check-in time' });
     }
 
-    const policyRes = await db.query(`SELECT regularizations_per_month FROM hr_policies WHERE id = 1`);
+    client = await db.pool.connect();
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock($1, $2)', [81720462, req.user.id]);
+    const policyRes = await client.query(`SELECT regularizations_per_month, company_timezone FROM hr_policies WHERE id = 1`);
     const monthlyLimit = policyRes.rows[0]?.regularizations_per_month ?? 3;
 
-    const usedRes = await db.query(
+    const usedRes = await client.query(
       `SELECT COUNT(*)::int AS used
        FROM attendance_regularizations
        WHERE user_id = $1
@@ -97,29 +105,52 @@ router.post('/', async (req, res, next) => {
     );
 
     if (usedRes.rows[0].used >= monthlyLimit) {
+      await client.query('ROLLBACK');
       return res.status(400).json({
         error: `Monthly regularization limit (${monthlyLimit}) reached for this month.`,
       });
     }
 
-    const checkInIso = `${data.work_date}T${data.requested_check_in}:00`;
-    const checkOutIso = `${data.work_date}T${data.requested_check_out}:00`;
-
-    const result = await db.query(
-      `INSERT INTO attendance_regularizations (user_id, work_date, requested_check_in, requested_check_out, reason)
-       VALUES ($1, $2, $3::timestamptz, $4::timestamptz, $5)
-       RETURNING *`,
-      [req.user.id, data.work_date, checkInIso, checkOutIso, data.reason]
+    const duplicate = await client.query(
+      `SELECT 1 FROM attendance_regularizations
+       WHERE user_id = $1 AND work_date = $2 AND status = 'PENDING'
+       LIMIT 1`,
+      [req.user.id, data.work_date]
     );
+    if (duplicate.rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'A pending regularization already exists for this work date' });
+    }
+
+    const timezone = policyRes.rows[0]?.company_timezone || 'Asia/Kolkata';
+    const localCheckIn = `${data.work_date} ${data.requested_check_in}:00`;
+    const localCheckOut = `${data.work_date} ${data.requested_check_out}:00`;
+    const result = await client.query(
+      `INSERT INTO attendance_regularizations (user_id, work_date, requested_check_in, requested_check_out, reason)
+       VALUES ($1, $2, $3::timestamp AT TIME ZONE $6, $4::timestamp AT TIME ZONE $6, $5)
+       RETURNING *`,
+      [req.user.id, data.work_date, localCheckIn, localCheckOut, data.reason, timezone]
+    );
+    await recordAudit(client, req, {
+      action: 'regularization.created',
+      entityType: 'attendance_regularization',
+      entityId: result.rows[0].id,
+      after: result.rows[0],
+    });
+    await client.query('COMMIT');
     res.status(201).json({ regularization: result.rows[0] });
   } catch (err) {
+    if (client) await client.query('ROLLBACK').catch(() => {});
     next(err);
+  } finally {
+    client?.release();
   }
 });
 
-router.patch('/:id', requireRole('HR', 'TEAM_LEADER'), async (req, res, next) => {
-  const client = await db.pool.connect();
+router.patch('/:id', requireRole('HR', 'TEAM_LEADER', 'MANAGER', 'JUNIOR_MANAGER'), async (req, res, next) => {
+  let client;
   try {
+    client = await db.pool.connect();
     const id = parseId(req.params.id);
     if (!id) return res.status(400).json({ error: 'Invalid regularization ID' });
     const data = z
@@ -132,7 +163,7 @@ router.patch('/:id', requireRole('HR', 'TEAM_LEADER'), async (req, res, next) =>
        FROM attendance_regularizations r
        JOIN users u ON r.user_id = u.id
        WHERE r.id = $1
-       FOR UPDATE OF r`,
+       FOR UPDATE OF r, u`,
       [id]
     );
     if (existingRes.rows.length === 0) {
@@ -140,7 +171,7 @@ router.patch('/:id', requireRole('HR', 'TEAM_LEADER'), async (req, res, next) =>
       return res.status(404).json({ error: 'Regularization request not found' });
     }
     const existing = existingRes.rows[0];
-    if (existing.user_id === req.user.id) {
+    if (existing.user_id === req.user.id && req.user.role !== 'OWNER') {
       await client.query('ROLLBACK');
       return res.status(403).json({ error: 'You cannot review your own regularization request' });
     }
@@ -155,7 +186,27 @@ router.patch('/:id', requireRole('HR', 'TEAM_LEADER'), async (req, res, next) =>
         return res.status(403).json({ error: 'Team Leaders can only review regularizations for their own team' });
       }
     }
+    if ((req.user.role === 'MANAGER' || req.user.role === 'JUNIOR_MANAGER') &&
+        !(await canAccessUser(client, req.user, existing.user_id))) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'You can only review regularizations for direct or indirect reports' });
+    }
 
+    const activeTimer = await client.query(
+      `SELECT 1 FROM time_logs WHERE user_id = $1 AND ended_at IS NULL LIMIT 1`,
+      [existing.user_id]
+    );
+    if (data.status === 'APPROVED' && activeTimer.rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Stop the employee active timer before approving an attendance correction' });
+    }
+
+    const attendanceBefore = data.status === 'APPROVED'
+      ? await client.query(
+          `SELECT * FROM attendance WHERE user_id = $1 AND work_date = $2 FOR UPDATE`,
+          [existing.user_id, existing.work_date]
+        )
+      : { rows: [] };
     const updatedRes = await client.query(
       `UPDATE attendance_regularizations
        SET status = $1, review_note = $2, reviewed_by = $3, updated_at = NOW()
@@ -171,18 +222,40 @@ router.patch('/:id', requireRole('HR', 'TEAM_LEADER'), async (req, res, next) =>
          ON CONFLICT (user_id, work_date) DO UPDATE
            SET check_in = EXCLUDED.check_in,
                check_out = EXCLUDED.check_out,
-               status = 'PRESENT'`,
+               status = 'PRESENT',
+               source = 'WEB'`,
         [existing.user_id, existing.work_date, existing.requested_check_in, existing.requested_check_out]
       );
+      const attendanceAfter = await client.query(
+        `SELECT * FROM attendance WHERE user_id = $1 AND work_date = $2`,
+        [existing.user_id, existing.work_date]
+      );
+      await recordAudit(client, req, {
+        action: 'attendance.regularized',
+        entityType: 'attendance',
+        entityId: attendanceAfter.rows[0]?.id,
+        before: attendanceBefore.rows[0] || null,
+        after: attendanceAfter.rows[0] || null,
+        reason: existing.reason,
+      });
     }
+
+    await recordAudit(client, req, {
+      action: `regularization.${data.status.toLowerCase()}`,
+      entityType: 'attendance_regularization',
+      entityId: updatedRes.rows[0].id,
+      before: existing,
+      after: updatedRes.rows[0],
+      reason: data.review_note || null,
+    });
 
     await client.query('COMMIT');
     res.json({ regularization: updatedRes.rows[0] });
   } catch (err) {
-    await client.query('ROLLBACK');
+    if (client) await client.query('ROLLBACK').catch(() => {});
     next(err);
   } finally {
-    client.release();
+    client?.release();
   }
 });
 

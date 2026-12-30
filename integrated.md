@@ -52,19 +52,31 @@
 - [x] Backend syntax check (`node --check` on all `backend/src/**/*.js`)
 - [x] Frontend production build (`npm run build` -> `frontend/dist`)
 - [x] Desktop Electron syntax check (`node --check` on `main.js`, `preload.js`, `renderer/app.js`)
-- [x] Live PostgreSQL migration + seed + E2E API run (verified against disposable `hrms_test` DB; auto-dropped after run)
-- [x] Multi-TL & permission-isolation automated test suite (`backend/tests/integration.test.js`; all 7 test groups passing)
+- [~] Historical notes report a passing disposable `hrms_test` E2E run; the latest readiness review could not reproduce it, so rerun before release sign-off.
+- [~] Historical notes report passing multi-TL permission tests; current code needs a fresh integration run after recent changes.
 - [~] Electron Windows NSIS installer builds with Electron 45 / electron-builder 26; artifact is unsigned until a code-signing certificate is configured
 
 ## 6. Production Readiness Review
 - [x] Static review recorded in `production-readiness-review.md`
-- [x] Backend integration verification passed in disposable `hrms_test` DB (`npm run test:setup` + `npm test`, then dropped)
-- [x] P0 team membership/task reassignment boundaries and production CORS/JWT defaults fixed and verified via integration suite
+- [~] Backend integration verification was previously reported against disposable `hrms_test`; current code has not been reverified in this turn.
+- [~] Team membership/task reassignment boundaries and production CORS/JWT defaults were previously reported verified; rerun regression tests after current changes.
 - [~] Web refresh credentials moved to HttpOnly cookies; Electron tokens moved to OS-encrypted storage; browser access token held in memory
 - [~] Task archive, assignment/state validation, leave date/review validation, attendance checkout, and deactivation history retention implemented
 - [x] Backend/frontend production dependency audits: 0 reported vulnerabilities; Electron builder transitive dependency overrides included
 - [x] Render Blueprint configured on `free` plans for initial testing (note: Render free Postgres expires after 30 days)
-- [ ] Audit trail, company timezone policy, distributed rate limiting, full staging coverage, and operational sign-off
+- [x] Audit trail and company timezone policy implemented in code (database-backed verification pending)
+- [ ] Distributed rate limiting, full staging coverage, and operational sign-off
 - [ ] Staging deployment, packaged Electron recovery, backup/restore, and operational sign-off
 
 Backend integration tests now refuse to run unless `TEST_DATABASE_URL` points at a dedicated database with a name ending in `_test`. Prepare it with `npm run test:setup`, then run `npm test` from `backend/`. The local PostgreSQL container currently has `hrms` and `postgres`; no `_test` database was found during the latest check, so the suite was not run against either shared database.
+
+## 7. Follow-up implementation (2026-12-30)
+- [x] Added versioned, advisory-locked SQL migrations while retaining the existing schema as the initial migration.
+- [x] Added a company timezone policy and applied it to attendance work dates, regularization timestamps, and annual leave quota reporting.
+- [x] Added an append-only, HR-readable audit log for employee, team, task, timer, leave, attendance, regularization, and policy changes.
+- [x] Added session-version invalidation on password changes, role changes, and deactivation; exposed the self-service password change flow in the web portal.
+- [x] Added atomic monthly regularization quota checks and strict date/time validation; leave quota checks now split requests by calendar year.
+- [x] Blocked direct hard deletion of users/tasks that have HR or time history through restrictive foreign keys.
+- [ ] Re-run migrations and integration scenarios against a dedicated `_test` database; this implementation turn did not run tests or deploy.
+- [x] Added an HR review queue for timers stale after 120 seconds; HR corrections require a duration and reason, and are audited without completing tasks.
+- [ ] Run stale timer review scenarios against the dedicated `_test` database.

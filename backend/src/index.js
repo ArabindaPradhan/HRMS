@@ -1,4 +1,5 @@
 const express = require('express');
+const crypto = require('crypto');
 const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
@@ -16,6 +17,8 @@ const attendanceRoutes = require('./routes/attendance.routes');
 const regularizationRoutes = require('./routes/regularizations.routes');
 const policyRoutes = require('./routes/policies.routes');
 const reportRoutes = require('./routes/reports.routes');
+const auditRoutes = require('./routes/audit.routes');
+const organizationRoutes = require('./routes/organization.routes');
 
 const app = express();
 
@@ -29,6 +32,11 @@ app.use(cors({
   },
 }));
 app.use(express.json({ limit: '100kb' }));
+app.use((req, res, next) => {
+  req.id = req.get('x-request-id')?.slice(0, 120) || crypto.randomUUID();
+  res.set('X-Request-Id', req.id);
+  next();
+});
 app.use(morgan(env.nodeEnv === 'production' ? 'combined' : 'dev'));
 
 app.get('/', (req, res) => {
@@ -55,6 +63,8 @@ app.use('/api/attendance', attendanceRoutes);
 app.use('/api/regularizations', regularizationRoutes);
 app.use('/api/policies', policyRoutes);
 app.use('/api/reports', reportRoutes);
+app.use('/api/audit', auditRoutes);
+app.use('/api/organization', organizationRoutes);
 
 app.use(errorHandler);
 

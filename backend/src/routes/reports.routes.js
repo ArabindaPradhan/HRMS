@@ -1,6 +1,7 @@
 const express = require('express');
 const db = require('../config/db');
 const { authenticate } = require('../middleware/auth');
+const { scopeForUser } = require('../utils/accessScope');
 
 const router = express.Router();
 router.use(authenticate);
@@ -8,19 +9,11 @@ router.use(authenticate);
 router.get('/summary', async (req, res, next) => {
   try {
     const user = req.user;
-    let taskFilter = '';
-    let userScopeFilter = '';
-    const params = [];
-
-    if (user.role === 'EMPLOYEE') {
-      params.push(user.id);
-      taskFilter = `WHERE t.assigned_to = $1`;
-      userScopeFilter = `u.id = $1`;
-    } else if (user.role === 'TEAM_LEADER') {
-      params.push(user.id);
-      taskFilter = `WHERE (t.team_id IN (SELECT id FROM teams WHERE leader_id = $1) OR t.assigned_to = $1)`;
-      userScopeFilter = `(u.team_id IN (SELECT id FROM teams WHERE leader_id = $1) OR u.id = $1)`;
-    }
+    const taskScope = scopeForUser(user, 't.assigned_to');
+    const userScope = scopeForUser(user, 'u.id');
+    const params = taskScope.params;
+    const taskFilter = `WHERE ${taskScope.sql}`;
+    const userScopeFilter = userScope.sql;
 
     const taskStats = await db.query(
       `WITH task_totals AS (
@@ -28,7 +21,7 @@ router.get('/summary', async (req, res, next) => {
                 COALESCE(SUM(tl.duration_seconds)::int, 0) AS actual_seconds
          FROM tasks t
          LEFT JOIN time_logs tl ON tl.task_id = t.id AND tl.ended_at IS NOT NULL
-         ${taskFilter ? `${taskFilter} AND` : 'WHERE'} t.archived_at IS NULL
+         ${taskFilter} AND t.archived_at IS NULL
          GROUP BY t.id
        )
        SELECT
@@ -45,7 +38,7 @@ router.get('/summary', async (req, res, next) => {
       `SELECT COUNT(*)::int AS count
        FROM time_logs tl
        JOIN users u ON tl.user_id = u.id
-       WHERE tl.ended_at IS NULL ${userScopeFilter ? `AND ${userScopeFilter}` : ''}`,
+       WHERE tl.ended_at IS NULL AND ${userScopeFilter}`,
       params
     );
 
@@ -53,7 +46,9 @@ router.get('/summary', async (req, res, next) => {
       `SELECT COUNT(*)::int AS count
        FROM attendance a
        JOIN users u ON a.user_id = u.id
-       WHERE a.work_date = CURRENT_DATE ${userScopeFilter ? `AND ${userScopeFilter}` : ''}`,
+       WHERE a.work_date = (
+         SELECT (NOW() AT TIME ZONE company_timezone)::date FROM hr_policies WHERE id = 1
+       ) AND ${userScopeFilter}`,
       params
     );
 
@@ -61,14 +56,14 @@ router.get('/summary', async (req, res, next) => {
       `SELECT COUNT(*)::int AS count
        FROM leaves l
        JOIN users u ON l.user_id = u.id
-       WHERE l.status = 'PENDING' ${userScopeFilter ? `AND ${userScopeFilter}` : ''}`,
+       WHERE l.status = 'PENDING' AND ${userScopeFilter}`,
       params
     );
 
     const employeesRes = await db.query(
       `SELECT COUNT(*)::int AS count
        FROM users u
-       WHERE u.is_active = TRUE ${userScopeFilter ? `AND ${userScopeFilter}` : ''}`,
+       WHERE u.is_active = TRUE AND ${userScopeFilter}`,
       params
     );
 

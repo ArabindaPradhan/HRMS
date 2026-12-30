@@ -64,7 +64,14 @@ async function runTests() {
     assert.strictEqual(health.data.status, 'ok');
     console.log('PASS: GET / health check');
 
-    // 2. Login seeded HR & TL1
+    // 2. Login seeded Owner, HR & TL1
+    const ownerLogin = await req('POST', '/api/auth/login', null, {
+      email: 'owner@company.com',
+      password: 'Password@123',
+    });
+    assert.strictEqual(ownerLogin.status, 200);
+    const ownerToken = ownerLogin.data.accessToken;
+
     const hrLogin = await req('POST', '/api/auth/login', null, {
       email: 'hr@company.com',
       password: 'Password@123',
@@ -79,8 +86,17 @@ async function runTests() {
     assert.strictEqual(tl1Login.status, 200);
     const tl1Token = tl1Login.data.accessToken;
 
-    // 3. HR creates TL2, Team Beta, and EmpB (Team Beta)
-    const tl2Res = await req('POST', '/api/employees', hrToken, {
+    // HR CANNOT grant elevated roles like TEAM_LEADER
+    const hrElevatedAttempt = await req('POST', '/api/employees', hrToken, {
+      name: 'Blocked TL',
+      email: 'blocked.tl@company.com',
+      password: 'Password@123',
+      role: 'TEAM_LEADER',
+    });
+    assert.strictEqual(hrElevatedAttempt.status, 403);
+
+    // 3. Owner creates TL2, Team Beta, and EmpB (Team Beta)
+    const tl2Res = await req('POST', '/api/employees', ownerToken, {
       name: 'Test TL Two',
       email: 'tl2.test@company.com',
       password: 'Password@123',
@@ -89,6 +105,12 @@ async function runTests() {
     assert.strictEqual(tl2Res.status, 201);
     const tl2Id = tl2Res.data.employee.id;
     createdUserIds.push(tl2Id);
+
+    // Organization hierarchy endpoint returns active users without private fields
+    const orgRes = await req('GET', '/api/organization/hierarchy', hrToken);
+    assert.strictEqual(orgRes.status, 200);
+    assert.ok(Array.isArray(orgRes.data.hierarchy));
+    assert.ok(orgRes.data.people.every((p) => p.email === undefined && p.password_hash === undefined));
 
     const teamBetaRes = await req('POST', '/api/teams', hrToken, {
       name: 'Test Team Beta',
@@ -287,14 +309,18 @@ async function runTests() {
     console.log('\nALL INTEGRATION TESTS PASSED!');
   } finally {
     server.kill();
-    if (createdUserIds.length > 0) {
-      await pool.query(`DELETE FROM users WHERE id = ANY($1::int[])`, [createdUserIds]);
-    }
-    if (createdTaskIds.length > 0) {
-      await pool.query(`DELETE FROM tasks WHERE id = ANY($1::int[])`, [createdTaskIds]);
-    }
-    if (createdTeamIds.length > 0) {
-      await pool.query(`DELETE FROM teams WHERE id = ANY($1::int[])`, [createdTeamIds]);
+    try {
+      if (createdUserIds.length > 0) {
+        await pool.query(`DELETE FROM users WHERE id = ANY($1::int[])`, [createdUserIds]);
+      }
+      if (createdTaskIds.length > 0) {
+        await pool.query(`DELETE FROM tasks WHERE id = ANY($1::int[])`, [createdTaskIds]);
+      }
+      if (createdTeamIds.length > 0) {
+        await pool.query(`DELETE FROM teams WHERE id = ANY($1::int[])`, [createdTeamIds]);
+      }
+    } catch {
+      // Append-only audit_events prevent deleting test actors; disposable _test DB is dropped after run.
     }
     await pool.end();
   }

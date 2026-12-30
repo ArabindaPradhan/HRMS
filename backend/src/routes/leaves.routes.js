@@ -2,6 +2,9 @@ const express = require('express');
 const { z } = require('zod');
 const db = require('../config/db');
 const { authenticate, requireRole } = require('../middleware/auth');
+const { getCompanyToday } = require('../utils/companyTime');
+const { recordAudit } = require('../utils/audit');
+const { scopeForUser, canAccessUser } = require('../utils/accessScope');
 
 const router = express.Router();
 router.use(authenticate);
@@ -12,16 +15,9 @@ router.get('/', async (req, res, next) => {
     const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 20));
     const offset = (page - 1) * limit;
 
-    const params = [];
-    let where = '';
-
-    if (req.user.role === 'EMPLOYEE') {
-      params.push(req.user.id);
-      where = `WHERE l.user_id = $1`;
-    } else if (req.user.role === 'TEAM_LEADER') {
-      params.push(req.user.id);
-      where = `WHERE u.team_id IN (SELECT id FROM teams WHERE leader_id = $1) OR l.user_id = $1`;
-    }
+    const scope = scopeForUser(req.user, 'l.user_id');
+    const params = [...scope.params];
+    const where = `WHERE ${scope.sql}`;
 
     const countRes = await db.query(
       `SELECT COUNT(*)::int AS total FROM leaves l JOIN users u ON l.user_id = u.id ${where}`,
@@ -45,15 +41,18 @@ router.get('/', async (req, res, next) => {
       `SELECT casual_leaves_per_year, sick_leaves_per_year, earned_leaves_per_year FROM hr_policies WHERE id = 1`
     );
     const policy = policyRes.rows[0] || { casual_leaves_per_year: 12, sick_leaves_per_year: 8, earned_leaves_per_year: 15 };
+    const { workDate } = await getCompanyToday(db);
+    const yearStart = `${String(workDate).slice(0, 4)}-01-01`;
+    const yearEnd = `${String(workDate).slice(0, 4)}-12-31`;
     const usedRes = await db.query(
       `SELECT leave_type,
-              COALESCE(SUM((end_date - start_date) + 1), 0)::int AS days_used
+              COALESCE(SUM(LEAST(end_date, $3::date) - GREATEST(start_date, $2::date) + 1), 0)::int AS days_used
        FROM leaves
        WHERE user_id = $1
          AND status IN ('PENDING', 'APPROVED')
-         AND EXTRACT(YEAR FROM start_date) = EXTRACT(YEAR FROM CURRENT_DATE)
+         AND start_date <= $3::date AND end_date >= $2::date
        GROUP BY leave_type`,
-      [req.user.id]
+      [req.user.id, yearStart, yearEnd]
     );
     const usedMap = Object.fromEntries(usedRes.rows.map((r) => [r.leave_type, r.days_used]));
 
@@ -73,7 +72,7 @@ router.get('/', async (req, res, next) => {
 
 const leaveDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
   const date = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  return !Number.isNaN(date.getTime()) && date.getUTCFullYear() > 0 && date.toISOString().slice(0, 10) === value;
 }, 'Invalid calendar date');
 
 const applyLeaveSchema = z.object({
@@ -114,22 +113,40 @@ router.post('/', async (req, res, next) => {
         SICK: policy.sick_leaves_per_year,
         EARNED: policy.earned_leaves_per_year,
       };
-      const requestedDays = Math.floor((new Date(`${data.end_date}T00:00:00Z`) - new Date(`${data.start_date}T00:00:00Z`)) / 86400000) + 1;
-      const usedRes = await client.query(
-        `SELECT COALESCE(SUM((end_date - start_date) + 1), 0)::int AS days_used
-         FROM leaves
-         WHERE user_id = $1
-           AND leave_type = $2
-           AND status IN ('PENDING', 'APPROVED')
-           AND EXTRACT(YEAR FROM start_date) = EXTRACT(YEAR FROM $3::date)`,
-        [req.user.id, data.leave_type, data.start_date]
-      );
       const allowed = limitMap[data.leave_type];
-      const alreadyUsed = usedRes.rows[0].days_used;
-      if (alreadyUsed + requestedDays > allowed) {
+      const quotaRes = await client.query(
+        `WITH years AS (
+           SELECT year_num::int AS year_num,
+                  MAKE_DATE(year_num::int, 1, 1) AS year_start,
+                  MAKE_DATE(year_num::int, 12, 31) AS year_end
+           FROM generate_series(
+             EXTRACT(YEAR FROM $2::date)::int,
+             EXTRACT(YEAR FROM $3::date)::int
+           ) AS generated_years(year_num)
+         ), yearly_usage AS (
+           SELECT y.year_num, y.year_start, y.year_end,
+                  (LEAST($3::date, y.year_end) - GREATEST($2::date, y.year_start) + 1)::int AS requested_days,
+                  COALESCE(SUM(CASE WHEN l.id IS NULL THEN 0
+                    ELSE LEAST(l.end_date, y.year_end) - GREATEST(l.start_date, y.year_start) + 1
+                  END), 0)::int AS used_days
+           FROM years y
+           LEFT JOIN leaves l ON l.user_id = $1 AND l.leave_type = $4
+             AND l.status IN ('PENDING', 'APPROVED')
+             AND l.start_date <= y.year_end AND l.end_date >= y.year_start
+           GROUP BY y.year_num, y.year_start, y.year_end
+         )
+         SELECT year_num, requested_days, used_days
+         FROM yearly_usage
+         WHERE requested_days + used_days > $5
+         ORDER BY year_num
+         LIMIT 1`,
+        [req.user.id, data.start_date, data.end_date, data.leave_type, allowed]
+      );
+      if (quotaRes.rows.length) {
+        const exceeded = quotaRes.rows[0];
         await client.query('ROLLBACK');
         return res.status(400).json({
-          error: `${data.leave_type} leave quota exceeded (${alreadyUsed} used + ${requestedDays} requested > ${allowed} allowed per year).`,
+          error: `${data.leave_type} leave quota exceeded in ${exceeded.year_num} (${exceeded.used_days} used + ${exceeded.requested_days} requested > ${allowed} allowed).`,
         });
       }
     }
@@ -139,6 +156,12 @@ router.post('/', async (req, res, next) => {
        RETURNING *`,
       [req.user.id, data.leave_type, data.start_date, data.end_date, data.reason]
     );
+    await recordAudit(client, req, {
+      action: 'leave.created',
+      entityType: 'leave',
+      entityId: result.rows[0].id,
+      after: result.rows[0],
+    });
     await client.query('COMMIT');
     res.status(201).json({ leave: result.rows[0] });
   } catch (err) {
@@ -154,48 +177,79 @@ const reviewLeaveSchema = z.object({
   review_note: z.string().optional().nullable(),
 });
 
-router.patch('/:id', requireRole('HR', 'TEAM_LEADER'), async (req, res, next) => {
+router.patch('/:id', requireRole('HR', 'TEAM_LEADER', 'MANAGER', 'JUNIOR_MANAGER'), async (req, res, next) => {
+  let client;
   try {
+    client = await db.pool.connect();
+    await client.query('BEGIN');
     const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Invalid leave request ID' });
+    }
     const data = reviewLeaveSchema.parse(req.body);
 
-    const existingRes = await db.query(
+    const existingRes = await client.query(
       `SELECT l.*, u.team_id
        FROM leaves l
        JOIN users u ON l.user_id = u.id
-       WHERE l.id = $1`,
+       WHERE l.id = $1
+       FOR UPDATE OF l, u`,
       [id]
     );
     if (existingRes.rows.length === 0) {
+      await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Leave request not found' });
     }
     const leave = existingRes.rows[0];
 
-    if (leave.user_id === req.user.id) {
+    if (leave.user_id === req.user.id && req.user.role !== 'OWNER') {
+      await client.query('ROLLBACK');
       return res.status(403).json({ error: 'You cannot approve or reject your own leave request' });
     }
 
     if (req.user.role === 'TEAM_LEADER') {
-      const teamRes = await db.query(`SELECT 1 FROM teams WHERE id = $1 AND leader_id = $2`, [
+      const teamRes = await client.query(`SELECT 1 FROM teams WHERE id = $1 AND leader_id = $2`, [
         leave.team_id,
         req.user.id,
       ]);
       if (teamRes.rows.length === 0) {
+        await client.query('ROLLBACK');
         return res.status(403).json({ error: 'Team Leaders can only review leaves for their own team members' });
       }
     }
+    if ((req.user.role === 'MANAGER' || req.user.role === 'JUNIOR_MANAGER') &&
+        !(await canAccessUser(client, req.user, leave.user_id))) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'You can only review leave for direct or indirect reports' });
+    }
 
-    const result = await db.query(
+    const result = await client.query(
       `UPDATE leaves
        SET status = $1, review_note = $2, reviewed_by = $3, updated_at = NOW()
        WHERE id = $4 AND status = 'PENDING'
        RETURNING *`,
       [data.status, data.review_note || null, req.user.id, id]
     );
-    if (result.rows.length === 0) return res.status(409).json({ error: 'Only pending leave requests can be reviewed' });
+    if (result.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Only pending leave requests can be reviewed' });
+    }
+    await recordAudit(client, req, {
+      action: `leave.${data.status.toLowerCase()}`,
+      entityType: 'leave',
+      entityId: result.rows[0].id,
+      before: leave,
+      after: result.rows[0],
+      reason: data.review_note || null,
+    });
+    await client.query('COMMIT');
     res.json({ leave: result.rows[0] });
   } catch (err) {
+    if (client) await client.query('ROLLBACK').catch(() => {});
     next(err);
+  } finally {
+    client?.release();
   }
 });
 

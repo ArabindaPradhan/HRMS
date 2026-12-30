@@ -1,6 +1,9 @@
 const express = require('express');
 const db = require('../config/db');
 const { authenticate } = require('../middleware/auth');
+const { recordAudit } = require('../utils/audit');
+const { getCompanyToday } = require('../utils/companyTime');
+const { scopeForUser } = require('../utils/accessScope');
 
 const router = express.Router();
 router.use(authenticate);
@@ -12,18 +15,9 @@ const calendarDate = (value) => {
 
 router.get('/', async (req, res, next) => {
   try {
-    const params = [];
-    const conditions = [];
-
-    if (req.user.role === 'EMPLOYEE') {
-      params.push(req.user.id);
-      conditions.push(`a.user_id = $${params.length}`);
-    } else if (req.user.role === 'TEAM_LEADER') {
-      params.push(req.user.id);
-      conditions.push(
-        `(u.team_id IN (SELECT id FROM teams WHERE leader_id = $${params.length}) OR a.user_id = $${params.length})`
-      );
-    }
+    const scope = scopeForUser(req.user, 'a.user_id');
+    const params = [...scope.params];
+    const conditions = [scope.sql];
 
     if (req.query.date) {
       if (!calendarDate(req.query.date)) return res.status(400).json({ error: 'Invalid date; expected YYYY-MM-DD' });
@@ -59,38 +53,80 @@ router.get('/', async (req, res, next) => {
 });
 
 router.post('/check-in', async (req, res, next) => {
+  let client;
   try {
-    const result = await db.query(
+    client = await db.pool.connect();
+    await client.query('BEGIN');
+    const { workDate } = await getCompanyToday(client);
+    const beforeRes = await client.query(
+      `SELECT * FROM attendance WHERE user_id = $1 AND work_date = $2 FOR UPDATE`,
+      [req.user.id, workDate]
+    );
+    const result = await client.query(
       `INSERT INTO attendance (user_id, work_date, check_in, status, source)
-       VALUES ($1, CURRENT_DATE, NOW(), 'PRESENT', 'WEB')
+       VALUES ($1, $2, NOW(), 'PRESENT', 'WEB')
        ON CONFLICT (user_id, work_date) DO UPDATE
        SET check_in = COALESCE(attendance.check_in, NOW())
        WHERE attendance.check_out IS NULL
        RETURNING *`,
-      [req.user.id]
+      [req.user.id, workDate]
     );
-    if (result.rows.length === 0) return res.status(409).json({ error: 'Attendance was already checked out today' });
+    if (result.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Attendance was already checked out today' });
+    }
+    await recordAudit(client, req, {
+      action: 'attendance.checked_in',
+      entityType: 'attendance',
+      entityId: result.rows[0].id,
+      before: beforeRes.rows[0] || null,
+      after: result.rows[0],
+    });
+    await client.query('COMMIT');
     res.json({ record: result.rows[0] });
   } catch (err) {
+    if (client) await client.query('ROLLBACK').catch(() => {});
     next(err);
+  } finally {
+    client?.release();
   }
 });
 
 router.post('/check-out', async (req, res, next) => {
+  let client;
   try {
-    const result = await db.query(
+    client = await db.pool.connect();
+    await client.query('BEGIN');
+    const { workDate } = await getCompanyToday(client);
+    const beforeRes = await client.query(
+      `SELECT * FROM attendance WHERE user_id = $1 AND work_date = $2 FOR UPDATE`,
+      [req.user.id, workDate]
+    );
+    const result = await client.query(
       `UPDATE attendance
        SET check_out = NOW()
-       WHERE user_id = $1 AND work_date = CURRENT_DATE AND check_in IS NOT NULL AND check_out IS NULL
+       WHERE user_id = $1 AND work_date = $2 AND check_in IS NOT NULL AND check_out IS NULL
        RETURNING *`,
-      [req.user.id]
+      [req.user.id, workDate]
     );
     if (result.rows.length === 0) {
+      await client.query('ROLLBACK');
       return res.status(409).json({ error: 'No open attendance record found for today' });
     }
+    await recordAudit(client, req, {
+      action: 'attendance.checked_out',
+      entityType: 'attendance',
+      entityId: result.rows[0].id,
+      before: beforeRes.rows[0] || null,
+      after: result.rows[0],
+    });
+    await client.query('COMMIT');
     res.json({ record: result.rows[0] });
   } catch (err) {
+    if (client) await client.query('ROLLBACK').catch(() => {});
     next(err);
+  } finally {
+    client?.release();
   }
 });
 

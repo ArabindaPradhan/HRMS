@@ -1,6 +1,9 @@
 export default function StatusBadge({ value }) {
   const styles = {
+    OWNER: 'bg-amber-100 text-amber-900',
     HR: 'bg-purple-100 text-purple-800',
+    MANAGER: 'bg-cyan-100 text-cyan-800',
+    JUNIOR_MANAGER: 'bg-teal-100 text-teal-800',
     TEAM_LEADER: 'bg-indigo-100 text-indigo-800',
     EMPLOYEE: 'bg-sky-100 text-sky-800',
     PENDING: 'bg-amber-100 text-amber-800',

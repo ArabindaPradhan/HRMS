@@ -12,9 +12,12 @@ import {
   Menu,
   X,
   ShieldCheck,
+  History,
+  Network,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import StatusBadge from './StatusBadge';
+import api from '../api/client';
 
 const PAGE_TITLES = {
   '/': 'Dashboard Overview',
@@ -24,22 +27,54 @@ const PAGE_TITLES = {
   '/attendance': 'Attendance & Regularization',
   '/leaves': 'Leave Management',
   '/policies': 'HR Policies',
+  '/audit': 'HR Audit Log',
+  '/timer-review': 'Stale Timer Review',
+  '/organization': 'Organization Hierarchy',
 };
 
 export default function Layout() {
   const { user, logout } = useAuth();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+  const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
+  const [passwordError, setPasswordError] = useState('');
+  const [passwordDone, setPasswordDone] = useState(false);
+  const [passwordSaving, setPasswordSaving] = useState(false);
+
+  const changePassword = async (event) => {
+    event.preventDefault();
+    setPasswordError('');
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+      setPasswordError('New password and confirmation do not match.');
+      return;
+    }
+    setPasswordSaving(true);
+    try {
+      await api.post('/auth/change-password', {
+        currentPassword: passwordForm.currentPassword,
+        newPassword: passwordForm.newPassword,
+      });
+      setPasswordDone(true);
+    } catch (err) {
+      setPasswordError(err.response?.data?.error || 'Failed to update password.');
+    } finally {
+      setPasswordSaving(false);
+    }
+  };
 
   const navItems = [
-    { to: '/', label: 'Dashboard', icon: LayoutDashboard, roles: ['HR', 'TEAM_LEADER', 'EMPLOYEE'] },
-    { to: '/tasks', label: 'Tasks & Timers', icon: CheckSquare, roles: ['HR', 'TEAM_LEADER', 'EMPLOYEE'] },
-    { to: '/attendance', label: 'Attendance', icon: Clock, roles: ['HR', 'TEAM_LEADER', 'EMPLOYEE'] },
-    { to: '/leaves', label: 'Leaves', icon: CalendarOff, roles: ['HR', 'TEAM_LEADER', 'EMPLOYEE'] },
-    { to: '/employees', label: 'Employees', icon: Users, roles: ['HR', 'TEAM_LEADER'] },
+    { to: '/', label: 'Dashboard', icon: LayoutDashboard, roles: ['HR', 'TEAM_LEADER', 'EMPLOYEE', 'MANAGER', 'JUNIOR_MANAGER'] },
+    { to: '/organization', label: 'Organization', icon: Network, roles: ['HR', 'TEAM_LEADER', 'EMPLOYEE', 'MANAGER', 'JUNIOR_MANAGER'] },
+    { to: '/tasks', label: 'Tasks & Timers', icon: CheckSquare, roles: ['HR', 'TEAM_LEADER', 'EMPLOYEE', 'MANAGER', 'JUNIOR_MANAGER'] },
+    { to: '/attendance', label: 'Attendance', icon: Clock, roles: ['HR', 'TEAM_LEADER', 'EMPLOYEE', 'MANAGER', 'JUNIOR_MANAGER'] },
+    { to: '/leaves', label: 'Leaves', icon: CalendarOff, roles: ['HR', 'TEAM_LEADER', 'EMPLOYEE', 'MANAGER', 'JUNIOR_MANAGER'] },
+    { to: '/employees', label: 'Employees', icon: Users, roles: ['HR', 'TEAM_LEADER', 'MANAGER', 'JUNIOR_MANAGER'] },
     { to: '/teams', label: 'Teams', icon: Layers, roles: ['HR', 'TEAM_LEADER'] },
     { to: '/policies', label: 'HR Policies', icon: ShieldCheck, roles: ['HR'] },
-  ].filter((item) => item.roles.includes(user?.role));
+    { to: '/audit', label: 'Audit Log', icon: History, roles: ['HR'] },
+    { to: '/timer-review', label: 'Timer Review', icon: Clock, roles: ['HR'] },
+  ].filter((item) => user?.role === 'OWNER' || item.roles.includes(user?.role));
 
   const initials = (user?.name || 'U')
     .split(' ')
@@ -120,6 +155,17 @@ export default function Layout() {
           )}
         </div>
         <button
+          onClick={() => {
+            setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+            setPasswordError('');
+            setPasswordDone(false);
+            setPasswordModalOpen(true);
+          }}
+          className="w-full mb-2 px-3 py-1.5 rounded-lg border border-slate-700 text-xs font-medium text-slate-300 hover:bg-slate-800 cursor-pointer"
+        >
+          Change Password
+        </button>
+        <button
           onClick={logout}
           className="w-full flex items-center justify-center gap-2 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition cursor-pointer"
         >
@@ -127,6 +173,7 @@ export default function Layout() {
           Sign Out
         </button>
       </div>
+
     </>
   );
 
@@ -178,6 +225,47 @@ export default function Layout() {
           </div>
         </main>
       </div>
+      {passwordModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+            {passwordDone ? (
+              <div className="space-y-4">
+                <h2 className="text-lg font-bold text-slate-900">Password updated</h2>
+                <p className="text-sm text-slate-600">Sign in again with your new password. Other sessions have been revoked.</p>
+                <button type="button" onClick={logout} className="w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700">
+                  Sign in again
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={changePassword} className="space-y-4">
+                <div>
+                  <h2 className="text-lg font-bold text-slate-900">Change password</h2>
+                  <p className="mt-1 text-sm text-slate-500">Use at least 12 characters. You will need to sign in again.</p>
+                </div>
+                {passwordError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{passwordError}</p>}
+                <label className="block text-sm font-medium text-slate-700">
+                  Current password
+                  <input required type="password" autoComplete="current-password" value={passwordForm.currentPassword} onChange={(event) => setPasswordForm({ ...passwordForm, currentPassword: event.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+                </label>
+                <label className="block text-sm font-medium text-slate-700">
+                  New password
+                  <input required minLength={12} type="password" autoComplete="new-password" value={passwordForm.newPassword} onChange={(event) => setPasswordForm({ ...passwordForm, newPassword: event.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+                </label>
+                <label className="block text-sm font-medium text-slate-700">
+                  Confirm new password
+                  <input required minLength={12} type="password" autoComplete="new-password" value={passwordForm.confirmPassword} onChange={(event) => setPasswordForm({ ...passwordForm, confirmPassword: event.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+                </label>
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={() => setPasswordModalOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700">Cancel</button>
+                  <button type="submit" disabled={passwordSaving} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
+                    {passwordSaving ? 'Updating…' : 'Update password'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
