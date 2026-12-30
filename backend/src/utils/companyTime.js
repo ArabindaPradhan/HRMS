@@ -5,7 +5,7 @@ async function getCompanyTimezone(client) {
 
 async function getCompanyToday(client) {
   const timezone = await getCompanyTimezone(client);
-  const result = await client.query(`SELECT (NOW() AT TIME ZONE $1)::date AS work_date`, [timezone]);
+  const result = await client.query(`SELECT to_char((NOW() AT TIME ZONE $1)::date, 'YYYY-MM-DD') AS work_date`, [timezone]);
   return { timezone, workDate: result.rows[0].work_date };
 }
 
