@@ -15,6 +15,59 @@ function classifyTier(emp) {
   return { rank: 3, label: 'Member', badge: 'bg-sky-100 text-sky-800' };
 }
 
+function buildTeamTree(members, leaderId) {
+  const byId = new Map(
+    members.map((m) => [m.id, { ...m, tier: classifyTier(m), reports: [] }])
+  );
+  const roots = [];
+  const sorted = [...byId.values()].sort(
+    (a, b) => a.tier.rank - b.tier.rank || a.name.localeCompare(b.name)
+  );
+  for (const person of sorted) {
+    let parent = person.manager_id != null ? byId.get(person.manager_id) : null;
+    if (!parent && leaderId && leaderId !== person.id) {
+      parent = byId.get(leaderId) || null;
+    }
+    if (parent && parent.id !== person.id) {
+      parent.reports.push(person);
+    } else {
+      roots.push(person);
+    }
+  }
+  return roots;
+}
+
+function TeamTreeNode({ person }) {
+  return (
+    <li>
+      <div
+        className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-xs ${
+          person.tier.rank === 1
+            ? 'bg-indigo-50/70 border-indigo-200'
+            : 'bg-white border-slate-200'
+        }`}
+      >
+        <div className="min-w-0">
+          <p className="font-semibold text-slate-900 truncate">{person.name}</p>
+          <p className="text-[11px] text-slate-500 truncate">
+            {person.designation || person.role} · <span className="font-mono">{person.employee_code}</span>
+          </p>
+        </div>
+        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${person.tier.badge}`}>
+          {person.tier.label}
+        </span>
+      </div>
+      {person.reports.length > 0 && (
+        <ul className="ml-3.5 mt-1.5 space-y-1.5 border-l-2 border-indigo-200 pl-3">
+          {person.reports.map((child) => (
+            <TeamTreeNode key={child.id} person={child} />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
 export default function TeamsPage() {
   const { user } = useAuth();
   const [teams, setTeams] = useState([]);
@@ -161,10 +214,8 @@ export default function TeamsPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-start">
           {teams.map((team) => {
             const isExpanded = hoveredTeamId === team.id || pinnedTeamId === team.id;
-            const teamMembers = employees
-              .filter((e) => e.team_id === team.id && e.is_active)
-              .map((e) => ({ ...e, tier: classifyTier(e) }))
-              .sort((a, b) => a.tier.rank - b.tier.rank || a.name.localeCompare(b.name));
+            const teamMembers = employees.filter((e) => e.team_id === team.id && e.is_active);
+            const teamRoots = isExpanded ? buildTeamTree(teamMembers, team.leader_id) : [];
 
             return (
               <div
@@ -212,32 +263,11 @@ export default function TeamsPage() {
                     {teamMembers.length === 0 ? (
                       <p className="text-xs text-slate-400 py-1">No active members assigned.</p>
                     ) : (
-                      <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
-                        {teamMembers.map((m) => (
-                          <div
-                            key={m.id}
-                            className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-xs ${
-                              m.tier.rank === 1
-                                ? 'bg-indigo-50/60 border-indigo-200'
-                                : m.tier.rank === 2
-                                ? 'bg-slate-50 border-slate-200 ml-2'
-                                : m.tier.rank === 3
-                                ? 'bg-white border-slate-200 ml-4'
-                                : 'bg-amber-50/40 border-amber-200 ml-6'
-                            }`}
-                          >
-                            <div className="min-w-0">
-                              <p className="font-semibold text-slate-900 truncate">{m.name}</p>
-                              <p className="text-[11px] text-slate-500 truncate">
-                                {m.designation || m.role} · <span className="font-mono">{m.employee_code}</span>
-                              </p>
-                            </div>
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${m.tier.badge}`}>
-                              {m.tier.label}
-                            </span>
-                          </div>
+                      <ul className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                        {teamRoots.map((root) => (
+                          <TeamTreeNode key={root.id} person={root} />
                         ))}
-                      </div>
+                      </ul>
                     )}
                   </div>
                 )}

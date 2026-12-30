@@ -65,15 +65,15 @@ export default function Layout() {
 
   const navItems = [
     { to: '/', label: 'Dashboard', icon: LayoutDashboard, roles: ['HR', 'TEAM_LEADER', 'EMPLOYEE', 'MANAGER', 'JUNIOR_MANAGER'] },
-    { to: '/organization', label: 'Organization', icon: Network, roles: ['HR', 'TEAM_LEADER', 'EMPLOYEE', 'MANAGER', 'JUNIOR_MANAGER'] },
     { to: '/tasks', label: 'Tasks & Timers', icon: CheckSquare, roles: ['HR', 'TEAM_LEADER', 'EMPLOYEE', 'MANAGER', 'JUNIOR_MANAGER'] },
     { to: '/attendance', label: 'Attendance', icon: Clock, roles: ['HR', 'TEAM_LEADER', 'EMPLOYEE', 'MANAGER', 'JUNIOR_MANAGER'] },
     { to: '/leaves', label: 'Leaves', icon: CalendarOff, roles: ['HR', 'TEAM_LEADER', 'EMPLOYEE', 'MANAGER', 'JUNIOR_MANAGER'] },
     { to: '/employees', label: 'Employees', icon: Users, roles: ['HR', 'TEAM_LEADER', 'MANAGER', 'JUNIOR_MANAGER'] },
     { to: '/teams', label: 'Teams', icon: Layers, roles: ['HR', 'TEAM_LEADER'] },
+    { to: '/organization', label: 'Organization', icon: Network, roles: ['HR', 'TEAM_LEADER', 'EMPLOYEE', 'MANAGER', 'JUNIOR_MANAGER'] },
     { to: '/policies', label: 'HR Policies', icon: ShieldCheck, roles: ['HR'] },
-    { to: '/audit', label: 'Audit Log', icon: History, roles: ['HR'] },
     { to: '/timer-review', label: 'Timer Review', icon: Clock, roles: ['HR'] },
+    { to: '/audit', label: 'Audit Log', icon: History, roles: ['HR'] },
   ].filter((item) => user?.role === 'OWNER' || item.roles.includes(user?.role));
 
   const initials = (user?.name || 'U')

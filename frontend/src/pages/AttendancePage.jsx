@@ -44,6 +44,16 @@ function fmtTime(iso, timezone) {
   });
 }
 
+function fmtWorkingHoursHMS(checkIn, checkOut, nowDate = new Date()) {
+  if (!checkIn) return '00:00:00';
+  const end = checkOut ? new Date(checkOut).getTime() : nowDate.getTime();
+  const secs = Math.max(0, Math.floor((end - new Date(checkIn).getTime()) / 1000));
+  const hrs = String(Math.floor(secs / 3600)).padStart(2, '0');
+  const mins = String(Math.floor((secs % 3600) / 60)).padStart(2, '0');
+  const remSecs = String(secs % 60).padStart(2, '0');
+  return `${hrs}:${mins}:${remSecs}`;
+}
+
 function fmtWorkingHours(checkIn, checkOut) {
   if (!checkIn) return '--:--';
   const end = checkOut ? new Date(checkOut).getTime() : Date.now();
@@ -413,7 +423,7 @@ export default function AttendancePage() {
             <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs text-center">
               <div className="flex items-center justify-center gap-1.5 text-sm font-semibold text-indigo-600 mb-1">
                 <Clock className="w-4 h-4" />
-                Attendance
+                Working Hours Today
               </div>
               <p className="text-xs text-slate-500">
                 {nowTick.toLocaleDateString(undefined, {
@@ -422,7 +432,7 @@ export default function AttendancePage() {
                 })}
               </p>
               <div className="text-3xl font-bold font-mono text-slate-900 my-2">
-                {nowTick.toLocaleTimeString([], { hour12: false, timeZone: policy?.company_timezone || 'Asia/Kolkata' })}
+                {fmtWorkingHoursHMS(todayRecord?.check_in, todayRecord?.check_out, nowTick)}
               </div>
 
               <div className="grid grid-cols-3 gap-2 py-3 border-y border-slate-100 my-3 text-xs">
