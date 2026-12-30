@@ -1,26 +1,64 @@
 import { useEffect, useState } from 'react';
-import { Network, RefreshCw, Users } from 'lucide-react';
+import { Network, RefreshCw, Users, GitBranch, List } from 'lucide-react';
 import api from '../api/client';
 import StatusBadge from '../components/StatusBadge';
 
-function PersonNode({ person, depth = 0 }) {
+function OrgCard({ person }) {
   return (
-    <li className="relative">
-      <article className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h3 className="truncate font-semibold text-slate-900">{person.name}</h3>
-            <p className="mt-0.5 text-sm text-slate-600">{person.designation || 'No designation set'}</p>
-            <p className="mt-1 text-xs text-slate-500">
-              {[person.department, person.team_name].filter(Boolean).join(' · ') || 'No department or team assigned'}
-            </p>
-          </div>
-          <StatusBadge value={person.role} />
+    <div className="w-56 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs text-left hover:border-indigo-300 transition">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="truncate text-sm font-bold text-slate-900">{person.name}</h3>
+          <p className="truncate text-xs text-slate-600 mt-0.5">{person.designation || person.role.replace(/_/g, ' ')}</p>
         </div>
+        <StatusBadge value={person.role} />
+      </div>
+      <p className="mt-2 pt-2 border-t border-slate-100 truncate text-[11px] text-slate-500">
+        {[person.department, person.team_name].filter(Boolean).join(' · ') || 'Executive / Unassigned'}
+      </p>
+    </div>
+  );
+}
+
+function TreeBranch({ person }) {
+  const hasReports = person.reports && person.reports.length > 0;
+  return (
+    <div className="flex flex-col items-center">
+      <OrgCard person={person} />
+      {hasReports && (
+        <>
+          <div className="w-px h-5 bg-slate-300" />
+          <div className="flex items-start gap-4 pt-4 border-t border-slate-300">
+            {person.reports.map((child) => (
+              <div key={child.id} className="flex flex-col items-center relative">
+                <div className="w-px h-4 bg-slate-300 -mt-4" />
+                <TreeBranch person={child} />
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function ListNode({ person }) {
+  return (
+    <li>
+      <article className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="truncate font-semibold text-slate-900 text-sm">{person.name}</h3>
+          <p className="text-xs text-slate-500 mt-0.5">
+            {person.designation || 'No designation'} · {[person.department, person.team_name].filter(Boolean).join(' · ') || 'Executive'}
+          </p>
+        </div>
+        <StatusBadge value={person.role} />
       </article>
       {person.reports?.length > 0 && (
-        <ul className="ml-4 mt-3 space-y-3 border-l-2 border-indigo-100 pl-4 sm:ml-6 sm:pl-6">
-          {person.reports.map((report) => <PersonNode key={report.id} person={report} depth={depth + 1} />)}
+        <ul className="ml-5 mt-2.5 space-y-2.5 border-l-2 border-indigo-100 pl-4">
+          {person.reports.map((report) => (
+            <ListNode key={report.id} person={report} />
+          ))}
         </ul>
       )}
     </li>
@@ -30,6 +68,7 @@ function PersonNode({ person, depth = 0 }) {
 export default function OrganizationPage() {
   const [hierarchy, setHierarchy] = useState([]);
   const [count, setCount] = useState(0);
+  const [viewMode, setViewMode] = useState('TREE');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -47,38 +86,89 @@ export default function OrganizationPage() {
     }
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+  }, []);
 
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-end justify-between gap-3">
+      <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2 text-indigo-700">
-            <Network className="h-5 w-5" />
-            <span className="text-xs font-semibold uppercase tracking-wide">Company directory</span>
-          </div>
-          <h2 className="mt-1 text-xl font-bold text-slate-900">Organization hierarchy</h2>
-          <p className="mt-1 text-sm text-slate-500">Active people and their reporting lines.</p>
+          <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            <Network className="h-5 w-5 text-indigo-600" />
+            Organization Hierarchy
+          </h2>
+          <p className="mt-0.5 text-sm text-slate-500">
+            Active reporting structure across Owner, Management, HR, Team Leaders, and Employees
+          </p>
         </div>
-        <div className="flex items-center gap-3">
-          <span className="inline-flex items-center gap-1.5 text-sm text-slate-500"><Users className="h-4 w-4" />{count} people</span>
-          <button type="button" onClick={load} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60">
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
+        <div className="flex items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 mr-2">
+            <Users className="h-4 w-4" />
+            {count} people
+          </span>
+          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewMode('TREE')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                viewMode === 'TREE' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <GitBranch className="w-3.5 h-3.5" />
+              Chart
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('LIST')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                viewMode === 'LIST' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+              List
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={load}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
           </button>
         </div>
       </header>
 
-      {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
+      {error && (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+          {error}
+        </div>
+      )}
+
       {loading && hierarchy.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Loading hierarchy…</div>
-      ) : hierarchy.length ? (
-        <ul className="space-y-4">
-          {hierarchy.map((person) => <PersonNode key={person.id} person={person} />)}
-        </ul>
-      ) : (
+        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+          Loading hierarchy…
+        </div>
+      ) : hierarchy.length === 0 ? (
         <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
           No active employees have been added yet.
         </div>
+      ) : viewMode === 'TREE' ? (
+        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-6 overflow-x-auto">
+          <div className="inline-flex min-w-full justify-center gap-8">
+            {hierarchy.map((root) => (
+              <TreeBranch key={root.id} person={root} />
+            ))}
+          </div>
+        </div>
+      ) : (
+        <ul className="space-y-3">
+          {hierarchy.map((person) => (
+            <ListNode key={person.id} person={person} />
+          ))}
+        </ul>
       )}
     </div>
   );
