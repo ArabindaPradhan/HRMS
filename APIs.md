@@ -151,7 +151,15 @@ Login is throttled per source address and normalized email. Web refresh credenti
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/audit` | `HR` | Paginated append-only history of employee, team, task, timer, leave, attendance, regularization, and policy changes. Supports `?page=&limit=&entity_type=`. |
 
-## 13. Health and bootstrap
+## 13. Sample Data (`/api/sample-data`)
+
+| Method | Endpoint | Access | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/sample-data/status` | `OWNER` | Check whether isolated sample data (`is_sample = TRUE`) is currently loaded and return counts. |
+| `POST` | `/api/sample-data/load` | `OWNER` | Load sample teams, TLs, employees, projects, tasks, time logs, leaves, and attendance marked `is_sample = TRUE`. |
+| `DELETE` | `/api/sample-data` | `OWNER` | Remove only `is_sample = TRUE` records without affecting any manually created data. |
+
+## 14. Health and bootstrap
 
 | Method | Endpoint | Access | Description |
 | :--- | :--- | :--- | :--- |

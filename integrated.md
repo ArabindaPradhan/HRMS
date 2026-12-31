@@ -26,6 +26,7 @@
 - [x] Pagination (`page`, `limit`, `totalPages`) across list endpoints and Web UI
 - [x] Attendance Calendar + Shift Details + Regularization UI
 - [x] Reports Summary API (`GET /api/reports/summary`)
+- [x] Sample Data API (`GET /status`, `POST /load`, `DELETE` `/api/sample-data` for `OWNER` with `is_sample` isolation)
 
 ## 3. Role-Based Web Portal (`frontend/`)
 - [x] Auth context & Login screen

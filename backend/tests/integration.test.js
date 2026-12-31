@@ -311,6 +311,34 @@ async function runTests() {
     assert.strictEqual(replayRes.status, 401);
     console.log('PASS: Desktop-to-Web single-use SSO handoff');
 
+    // 9. Owner-only isolated sample data load & remove (preserves manual entries)
+    const hrSampleForbidden = await req('POST', '/api/sample-data/load', hrToken);
+    assert.strictEqual(hrSampleForbidden.status, 403);
+
+    const loadSample = await req('POST', '/api/sample-data/load', ownerToken);
+    assert.strictEqual(loadSample.status, 201);
+    assert.strictEqual(loadSample.data.loaded, true);
+
+    const manualEmpRes = await req('POST', '/api/employees', ownerToken, {
+      name: 'Manual Preserved Emp',
+      email: 'manual.preserved@company.com',
+      password: 'Password@123',
+      role: 'EMPLOYEE',
+    });
+    assert.strictEqual(manualEmpRes.status, 201);
+    createdUserIds.push(manualEmpRes.data.employee.id);
+
+    const removeSample = await req('DELETE', '/api/sample-data', ownerToken);
+    assert.strictEqual(removeSample.status, 200);
+    assert.strictEqual(removeSample.data.loaded, false);
+
+    const checkStatus = await req('GET', '/api/sample-data/status', ownerToken);
+    assert.strictEqual(checkStatus.data.loaded, false);
+
+    const checkManual = await req('GET', '/api/employees?limit=200', ownerToken);
+    assert.ok(checkManual.data.employees.some((e) => e.email === 'manual.preserved@company.com'));
+    console.log('PASS: Owner isolated sample data load & remove');
+
     console.log('\nALL INTEGRATION TESTS PASSED!');
   } finally {
     server.kill();

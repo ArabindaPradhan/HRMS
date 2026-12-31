@@ -80,6 +80,9 @@ A lightweight, role-based **HRMS & Task Time-Tracking Platform** built for a **4
    - Password changes, role changes, and deactivation invalidate existing sessions through a per-user auth version.
    - HR-sensitive changes are written to an append-only audit log with actor, request ID, and before/after values.
    - Attendance work dates and regularization times use the company timezone configured in HR Policies.
+7. **Isolated Sample Data Mode (Owner Only)**:
+   - Owners can load a realistic sample dataset (teams, TLs, employees, projects, tasks, leaves, attendance) flagged with `is_sample = TRUE` (`005_sample_data_flag.sql`).
+   - Removing sample data deletes strictly `WHERE is_sample = TRUE`, leaving any manually created employees, teams, projects, or tasks completely intact.
 
 ---
 

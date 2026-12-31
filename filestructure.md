@@ -19,9 +19,15 @@ HRMS/
 │       │   ├── db.js               # PostgreSQL connection pool
 │       │   └── env.js              # Environment variable loader & defaults
 │       ├── db/
+│       │   ├── migrations/
+│       │   │   ├── 002_audit_and_timezone.sql
+│       │   │   ├── 003_timer_review.sql
+│       │   │   ├── 004_owner_and_reporting_hierarchy.sql
+│       │   │   └── 005_sample_data_flag.sql
 │       │   ├── schema.sql          # Relational PostgreSQL tables & indexes
-│       │   ├── migrate.js          # Idempotent schema runner
-│       │   └── seed.js             # Initial HR admin, sample TL, Employee, Team & Task
+│       │   ├── migrate.js          # Idempotent schema + migration runner
+│       │   ├── bootstrap-owner.js  # Safe initial Owner creation/promotion
+│       │   └── seed.js             # Local dev sample data seeder
 │       ├── middleware/
 │       │   ├── auth.js             # JWT verification & role guard (`requireRole`)
 │       │   └── errorHandler.js     # Centralized JSON error handler
@@ -36,6 +42,7 @@ HRMS/
 │           ├── attendance.routes.js
 │           ├── regularizations.routes.js
 │           ├── policies.routes.js
+│           ├── sampleData.routes.js
 │           └── reports.routes.js
 │
 ├── frontend/                       # Unified Role-Based React Web Portal (Vite + Tailwind)

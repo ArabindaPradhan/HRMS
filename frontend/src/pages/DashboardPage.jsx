@@ -8,6 +8,9 @@ import {
   CalendarOff,
   ArrowRight,
   Activity,
+  Database,
+  Trash2,
+  Loader2,
 } from 'lucide-react';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -23,20 +26,65 @@ function formatDuration(seconds) {
 
 export default function DashboardPage() {
   const { user } = useAuth();
+  const isOwner = user?.role === 'OWNER';
   const [summary, setSummary] = useState(null);
   const [tasks, setTasks] = useState([]);
   const [leaves, setLeaves] = useState([]);
+  const [sampleStatus, setSampleStatus] = useState(null);
+  const [sampleBusy, setSampleBusy] = useState(false);
+  const [sampleNotice, setSampleNotice] = useState('');
   const [error, setError] = useState('');
 
+  const loadDashboard = async () => {
+    try {
+      const reqs = [api.get('/reports/summary'), api.get('/tasks'), api.get('/leaves')];
+      if (isOwner) reqs.push(api.get('/sample-data/status'));
+      const [sumRes, taskRes, leaveRes, sampleRes] = await Promise.all(reqs);
+      setSummary(sumRes.data.summary);
+      setTasks((taskRes.data.tasks || []).slice(0, 5));
+      setLeaves((leaveRes.data.leaves || []).slice(0, 5));
+      if (sampleRes) setSampleStatus(sampleRes.data);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to load dashboard data');
+    }
+  };
+
   useEffect(() => {
-    Promise.all([api.get('/reports/summary'), api.get('/tasks'), api.get('/leaves')])
-      .then(([sumRes, taskRes, leaveRes]) => {
-        setSummary(sumRes.data.summary);
-        setTasks((taskRes.data.tasks || []).slice(0, 5));
-        setLeaves((leaveRes.data.leaves || []).slice(0, 5));
-      })
-      .catch((err) => setError(err.response?.data?.error || 'Failed to load dashboard data'));
-  }, []);
+    loadDashboard();
+  }, [isOwner]);
+
+  const handleLoadSample = async () => {
+    setError('');
+    setSampleNotice('');
+    setSampleBusy(true);
+    try {
+      const res = await api.post('/sample-data/load');
+      setSampleStatus(res.data);
+      setSampleNotice('Sample teams, employees, projects, and tasks loaded.');
+      await loadDashboard();
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to load sample data');
+    } finally {
+      setSampleBusy(false);
+    }
+  };
+
+  const handleRemoveSample = async () => {
+    if (!confirm('Remove all loaded sample data? Your manually created records will be kept untouched.')) return;
+    setError('');
+    setSampleNotice('');
+    setSampleBusy(true);
+    try {
+      await api.delete('/sample-data');
+      setSampleStatus({ loaded: false, counts: { users: 0, teams: 0, projects: 0, tasks: 0, leaves: 0 } });
+      setSampleNotice('Sample data removed. All manual company records were preserved.');
+      await loadDashboard();
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to remove sample data');
+    } finally {
+      setSampleBusy(false);
+    }
+  };
 
   const completedTotal = summary?.completed_tasks || 0;
   const withinPct = completedTotal
@@ -55,7 +103,9 @@ export default function DashboardPage() {
           </div>
           <h2 className="text-2xl font-bold">Welcome back, {user?.name}</h2>
           <p className="text-sm text-indigo-100 mt-1">
+            {user?.role === 'OWNER' && 'Full company control across hierarchy, workforce, teams, tasks, and policies.'}
             {user?.role === 'HR' && 'Monitor company workforce, attendance, leaves, and task delivery.'}
+            {(user?.role === 'MANAGER' || user?.role === 'JUNIOR_MANAGER') && 'Oversee your reporting hierarchy, tasks, and approvals.'}
             {user?.role === 'TEAM_LEADER' && 'Track your team’s active timers, target times, and leave approvals.'}
             {user?.role === 'EMPLOYEE' && 'Review your assigned tasks, time performance, attendance, and leaves.'}
           </p>
@@ -76,6 +126,55 @@ export default function DashboardPage() {
           </Link>
         </div>
       </div>
+
+      {sampleNotice && (
+        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-700">
+          {sampleNotice}
+        </div>
+      )}
+
+      {/* Owner-only Sample Data Sandbox Control */}
+      {isOwner && sampleStatus && (
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-600 shrink-0">
+              <Database className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                {sampleStatus.loaded ? 'Sample Data Active' : 'Sample Data'}
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {sampleStatus.loaded
+                  ? `${sampleStatus.counts.users} sample users · ${sampleStatus.counts.teams} teams · ${sampleStatus.counts.tasks} tasks loaded. Removing sample data will never touch manual entries.`
+                  : 'Load demo teams, Team Leaders, employees, projects, tasks, and leaves to preview workflows.'}
+              </p>
+            </div>
+          </div>
+
+          {sampleStatus.loaded ? (
+            <button
+              type="button"
+              disabled={sampleBusy}
+              onClick={handleRemoveSample}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-xs transition disabled:opacity-60 cursor-pointer"
+            >
+              {sampleBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+              {sampleBusy ? 'Removing...' : 'Remove Sample Data'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={sampleBusy}
+              onClick={handleLoadSample}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition disabled:opacity-60 cursor-pointer"
+            >
+              {sampleBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Database className="w-4 h-4" />}
+              {sampleBusy ? 'Loading...' : 'Load Sample Data'}
+            </button>
+          )}
+        </div>
+      )}
 
       {error && (
         <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-700">
