@@ -4,6 +4,7 @@ import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import StatusBadge from '../components/StatusBadge';
 import Pagination from '../components/Pagination';
+import SortableHeader from '../components/SortableHeader';
 import useResponsivePageSize from '../hooks/useResponsivePageSize';
 
 function formatDuration(seconds) {
@@ -29,7 +30,10 @@ export default function TasksPage() {
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [priorityFilter, setPriorityFilter] = useState('');
   const [projectFilter, setProjectFilter] = useState('');
+  const [sortBy, setSortBy] = useState('');
+  const [sortDir, setSortDir] = useState('asc');
   const [showForm, setShowForm] = useState(false);
   const [showProjectForm, setShowProjectForm] = useState(false);
   const [projectForm, setProjectForm] = useState({ name: '', description: '' });
@@ -51,7 +55,13 @@ export default function TasksPage() {
     try {
       const params = { page: targetPage, limit: targetLimit };
       if (statusFilter) params.status = statusFilter;
+      if (priorityFilter) params.priority = priorityFilter;
       if (projectFilter) params.project_id = projectFilter;
+      if (search.trim()) params.search = search.trim();
+      if (sortBy) {
+        params.sortBy = sortBy;
+        params.sortDir = sortDir;
+      }
 
       const [taskRes, projRes] = await Promise.all([
         api.get('/tasks', { params }),
@@ -72,7 +82,17 @@ export default function TasksPage() {
 
   useEffect(() => {
     loadData(page, limit);
-  }, [page, limit, statusFilter, projectFilter]);
+  }, [page, limit, statusFilter, priorityFilter, projectFilter, search, sortBy, sortDir]);
+
+  const handleSort = (col) => {
+    if (sortBy === col) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(col);
+      setSortDir('asc');
+    }
+    setPage(1);
+  };
 
   useEffect(() => {
     if (page > pagination.totalPages) setPage(pagination.totalPages);
@@ -319,7 +339,7 @@ export default function TasksPage() {
             type="text"
             placeholder="Search tasks, projects, or assignees..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             className="w-full pl-10 pr-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm"
           />
         </div>
@@ -334,6 +354,16 @@ export default function TasksPage() {
               {p.name}
             </option>
           ))}
+        </select>
+        <select
+          value={priorityFilter}
+          onChange={(e) => { setPriorityFilter(e.target.value); setPage(1); }}
+          className="px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm"
+        >
+          <option value="">All Priorities</option>
+          <option value="HIGH">High</option>
+          <option value="MEDIUM">Medium</option>
+          <option value="LOW">Low</option>
         </select>
         <select
           value={statusFilter}
@@ -352,11 +382,11 @@ export default function TasksPage() {
           <table className="w-full text-sm text-left">
             <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500 sticky top-0 z-10">
             <tr>
-              <th className="px-4 py-3">Task &amp; Project</th>
-              <th className="px-4 py-3">Assignee</th>
-              <th className="px-4 py-3">Progress (Actual / Target)</th>
+              <SortableHeader label="Task & Project" column="title" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} />
+              <SortableHeader label="Assignee" column="assignee_name" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} />
+              <SortableHeader label="Target / Progress" column="target_minutes" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} />
               <th className="px-4 py-3">Time Status</th>
-              <th className="px-4 py-3">Status</th>
+              <SortableHeader label="Status" column="status" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} />
               {canManage && <th className="px-4 py-3 text-right">Adjust Target</th>}
             </tr>
           </thead>

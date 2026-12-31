@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { CalendarPlus, Check, X, Loader2 } from 'lucide-react';
+import { CalendarPlus, Check, X, Loader2, Search } from 'lucide-react';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import StatusBadge from '../components/StatusBadge';
 import Pagination from '../components/Pagination';
+import SortableHeader from '../components/SortableHeader';
 import useResponsivePageSize from '../hooks/useResponsivePageSize';
 
 export default function LeavesPage() {
@@ -15,6 +16,11 @@ export default function LeavesPage() {
   const [page, setPage] = useState(1);
   const [limit, setLimit, limitIsAutomatic] = useResponsivePageSize();
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
+  const [search, setSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [sortBy, setSortBy] = useState('created_at');
+  const [sortDir, setSortDir] = useState('desc');
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({
     leave_type: 'CASUAL',
@@ -29,7 +35,11 @@ export default function LeavesPage() {
 
   const loadLeaves = async (targetPage = page, targetLimit = limit) => {
     try {
-      const res = await api.get('/leaves', { params: { page: targetPage, limit: targetLimit } });
+      const params = { page: targetPage, limit: targetLimit, sortBy, sortDir };
+      if (typeFilter) params.leave_type = typeFilter;
+      if (statusFilter) params.status = statusFilter;
+      if (search.trim()) params.search = search.trim();
+      const res = await api.get('/leaves', { params });
       setLeaves(res.data.leaves || []);
       if (res.data.quotas) setQuotas(res.data.quotas);
       if (res.data.pagination) setPagination(res.data.pagination);
@@ -40,7 +50,17 @@ export default function LeavesPage() {
 
   useEffect(() => {
     loadLeaves(page, limit);
-  }, [page, limit]);
+  }, [page, limit, typeFilter, statusFilter, search, sortBy, sortDir]);
+
+  const handleSort = (col) => {
+    if (sortBy === col) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(col);
+      setSortDir('asc');
+    }
+    setPage(1);
+  };
 
   useEffect(() => {
     if (page > pagination.totalPages) setPage(pagination.totalPages);
@@ -183,16 +203,51 @@ export default function LeavesPage() {
         </form>
       )}
 
+      {/* Search & Filters */}
+      <div className="flex flex-wrap gap-3">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            placeholder="Search by employee or reason..."
+            value={search}
+            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+            className="w-full pl-10 pr-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm"
+          />
+        </div>
+        <select
+          value={typeFilter}
+          onChange={(e) => { setTypeFilter(e.target.value); setPage(1); }}
+          className="px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm"
+        >
+          <option value="">All Types</option>
+          <option value="CASUAL">Casual</option>
+          <option value="SICK">Sick</option>
+          <option value="EARNED">Earned</option>
+          <option value="UNPAID">Unpaid</option>
+        </select>
+        <select
+          value={statusFilter}
+          onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
+          className="px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm"
+        >
+          <option value="">All Statuses</option>
+          <option value="PENDING">Pending</option>
+          <option value="APPROVED">Approved</option>
+          <option value="REJECTED">Rejected</option>
+        </select>
+      </div>
+
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs flex flex-col">
         <div className="overflow-auto h-[calc(100vh-330px)] min-h-[300px]">
           <table className="w-full text-sm text-left">
             <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500 sticky top-0 z-10">
             <tr>
-              <th className="px-4 py-3">Employee</th>
-              <th className="px-4 py-3">Type</th>
-              <th className="px-4 py-3">Dates</th>
+              <SortableHeader label="Employee" column="employee_name" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} />
+              <SortableHeader label="Type" column="leave_type" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} />
+              <SortableHeader label="Dates" column="start_date" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} />
               <th className="px-4 py-3">Reason</th>
-              <th className="px-4 py-3">Status</th>
+              <SortableHeader label="Status" column="status" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} />
               {canReview && <th className="px-4 py-3 text-right">Review</th>}
             </tr>
           </thead>

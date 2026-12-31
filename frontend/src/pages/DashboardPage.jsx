@@ -97,9 +97,9 @@ export default function DashboardPage() {
     : 100;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* Hero Banner */}
-      <div className="bg-gradient-to-r from-indigo-600 to-slate-900 rounded-2xl p-6 text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 shadow-sm">
+      <div className="bg-gradient-to-r from-indigo-600 to-slate-900 rounded-xl px-5 py-4 text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-sm">
         <div>
           <div className="flex items-center gap-2 text-xs text-indigo-200 font-medium mb-1">
             <span>{user?.team_name ? `Team: ${user.team_name}` : 'Company Workspace'}</span>
@@ -254,11 +254,11 @@ export default function DashboardPage() {
       )}
 
       {/* Two-Column Overview */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Recent Tasks */}
-        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="font-semibold text-slate-900 flex items-center gap-2">
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col">
+          <div className="flex items-center justify-between mb-3 shrink-0">
+            <h3 className="font-semibold text-slate-900 flex items-center gap-2 text-sm">
               <Activity className="w-4 h-4 text-indigo-600" />
               Recent Tasks
             </h3>
@@ -269,9 +269,9 @@ export default function DashboardPage() {
           {tasks.length === 0 ? (
             <p className="text-sm text-slate-400 py-4 text-center">No tasks found.</p>
           ) : (
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y divide-slate-100 max-h-[220px] overflow-y-auto pr-1">
               {tasks.map((t) => (
-                <div key={t.id} className="py-3 flex items-center justify-between gap-3">
+                <div key={t.id} className="py-2.5 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-slate-900 truncate">{t.title}</p>
                     <p className="text-xs text-slate-500 mt-0.5">
@@ -289,9 +289,9 @@ export default function DashboardPage() {
         </div>
 
         {/* Recent Leaves */}
-        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="font-semibold text-slate-900 flex items-center gap-2">
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col">
+          <div className="flex items-center justify-between mb-3 shrink-0">
+            <h3 className="font-semibold text-slate-900 flex items-center gap-2 text-sm">
               <CalendarOff className="w-4 h-4 text-amber-600" />
               Recent Leave Requests
             </h3>
@@ -302,9 +302,9 @@ export default function DashboardPage() {
           {leaves.length === 0 ? (
             <p className="text-sm text-slate-400 py-4 text-center">No leave requests yet.</p>
           ) : (
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y divide-slate-100 max-h-[220px] overflow-y-auto pr-1">
               {leaves.map((l) => (
-                <div key={l.id} className="py-3 flex items-center justify-between gap-3">
+                <div key={l.id} className="py-2.5 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-slate-900 truncate">
                       {l.employee_name} <span className="text-xs text-slate-400">({l.leave_type})</span>

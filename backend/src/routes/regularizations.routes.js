@@ -20,9 +20,28 @@ router.get('/', async (req, res, next) => {
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
     const offset = (page - 1) * limit;
 
+    const { status, search, sortBy, sortDir } = req.query;
     const scope = scopeForUser(req.user, 'r.user_id');
     const params = [...scope.params];
-    const where = `WHERE ${scope.sql}`;
+    const conditions = [scope.sql];
+    if (status && ['PENDING', 'APPROVED', 'REJECTED'].includes(status)) {
+      params.push(status);
+      conditions.push(`r.status = $${params.length}`);
+    }
+    if (search && String(search).trim()) {
+      params.push(`%${String(search).trim()}%`);
+      conditions.push(`(u.name ILIKE $${params.length} OR r.reason ILIKE $${params.length})`);
+    }
+    const where = `WHERE ${conditions.join(' AND ')}`;
+
+    const SORT_MAP = {
+      work_date: 'r.work_date',
+      employee_name: 'u.name',
+      status: 'r.status',
+      created_at: 'r.created_at',
+    };
+    const sortCol = SORT_MAP[sortBy] || 'r.created_at';
+    const dir = String(sortDir).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
 
     const countRes = await db.query(
       `SELECT COUNT(*)::int AS total FROM attendance_regularizations r JOIN users u ON r.user_id = u.id ${where}`,
@@ -37,7 +56,7 @@ router.get('/', async (req, res, next) => {
        JOIN users u ON r.user_id = u.id
        LEFT JOIN users rv ON r.reviewed_by = rv.id
        ${where}
-       ORDER BY r.created_at DESC
+       ORDER BY ${sortCol} ${dir}, r.id DESC
        LIMIT $${listParams.length - 1} OFFSET $${listParams.length}`,
       listParams
     );

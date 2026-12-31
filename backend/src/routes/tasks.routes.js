@@ -22,12 +22,15 @@ async function isTeamLeaderOf(userId, teamId) {
 // GET /api/tasks - Role-scoped task list (?mine=true forces assigned_to = current user)
 router.get('/', async (req, res, next) => {
   try {
-    const { status, assigned_to, project_id, mine } = req.query;
+    const { status, priority, assigned_to, project_id, mine, search, sortBy, sortDir } = req.query;
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
     const offset = (page - 1) * limit;
     if (status && !['PENDING', 'IN_PROGRESS', 'COMPLETED'].includes(status)) {
       return res.status(400).json({ error: 'Invalid task status filter' });
+    }
+    if (priority && !['LOW', 'MEDIUM', 'HIGH'].includes(priority)) {
+      return res.status(400).json({ error: 'Invalid task priority filter' });
     }
     if (mine !== undefined && mine !== 'true' && mine !== 'false') {
       return res.status(400).json({ error: 'mine must be true or false' });
@@ -57,17 +60,42 @@ router.get('/', async (req, res, next) => {
       params.push(Number(assigned_to));
       conditions.push(`t.assigned_to = $${params.length}`);
     }
+    if (priority) {
+      params.push(priority);
+      conditions.push(`t.priority = $${params.length}`);
+    }
     if (project_id) {
       const pid = Number(project_id);
       if (!Number.isInteger(pid) || pid < 1) return res.status(400).json({ error: 'Invalid project_id' });
       params.push(pid);
       conditions.push(`t.project_id = $${params.length}`);
     }
+    if (search && String(search).trim()) {
+      params.push(`%${String(search).trim()}%`);
+      conditions.push(
+        `(t.title ILIKE $${params.length} OR u.name ILIKE $${params.length} OR COALESCE(pr.name, '') ILIKE $${params.length})`
+      );
+    }
+
+    const SORT_MAP = {
+      title: 't.title',
+      assignee_name: 'u.name',
+      target_minutes: 't.target_minutes',
+      status: 't.status',
+      priority: 't.priority',
+      created_at: 't.created_at',
+    };
+    const orderClause = SORT_MAP[sortBy]
+      ? `${SORT_MAP[sortBy]} ${String(sortDir).toLowerCase() === 'asc' ? 'ASC' : 'DESC'}, t.id DESC`
+      : `CASE t.status WHEN 'IN_PROGRESS' THEN 1 WHEN 'PENDING' THEN 2 ELSE 3 END, t.created_at DESC`;
 
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     const whereClause = `${where}${where ? ' AND' : ' WHERE'} t.archived_at IS NULL`;
 
-    const countRes = await db.query(`SELECT COUNT(*)::int AS total FROM tasks t ${whereClause}`, params);
+    const countRes = await db.query(
+      `SELECT COUNT(*)::int AS total FROM tasks t JOIN users u ON t.assigned_to = u.id LEFT JOIN projects pr ON t.project_id = pr.id ${whereClause}`,
+      params
+    );
     const total = countRes.rows[0].total;
 
     const listParams = [...params, limit, offset];
@@ -89,9 +117,7 @@ router.get('/', async (req, res, next) => {
        LEFT JOIN users ab ON t.assigned_by = ab.id
        LEFT JOIN projects pr ON t.project_id = pr.id
        ${whereClause}
-       ORDER BY
-         CASE t.status WHEN 'IN_PROGRESS' THEN 1 WHEN 'PENDING' THEN 2 ELSE 3 END,
-         t.created_at DESC
+       ORDER BY ${orderClause}
        LIMIT $${listParams.length - 1} OFFSET $${listParams.length}`,
       listParams
     );

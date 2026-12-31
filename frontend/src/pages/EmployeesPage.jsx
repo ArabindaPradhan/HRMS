@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import StatusBadge from '../components/StatusBadge';
 import Pagination from '../components/Pagination';
 import ConfirmModal from '../components/ConfirmModal';
+import SortableHeader from '../components/SortableHeader';
 import useResponsivePageSize from '../hooks/useResponsivePageSize';
 
 const ALL_ROLES = ['OWNER', 'HR', 'MANAGER', 'JUNIOR_MANAGER', 'TEAM_LEADER', 'EMPLOYEE'];
@@ -31,6 +32,9 @@ export default function EmployeesPage() {
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
+  const [activeFilter, setActiveFilter] = useState('');
+  const [sortBy, setSortBy] = useState('id');
+  const [sortDir, setSortDir] = useState('asc');
   const [showForm, setShowForm] = useState(false);
 
   const [form, setForm] = useState({
@@ -63,8 +67,10 @@ export default function EmployeesPage() {
 
   const loadData = async (targetPage = page, targetLimit = limit) => {
     try {
-      const params = { page: targetPage, limit: targetLimit };
+      const params = { page: targetPage, limit: targetLimit, sortBy, sortDir };
       if (roleFilter) params.role = roleFilter;
+      if (activeFilter) params.active = activeFilter;
+      if (search.trim()) params.search = search.trim();
       const requests = [api.get('/employees', { params }), api.get('/teams')];
       if (canOnboard) {
         requests.push(api.get('/employees', { params: { limit: 200, active: 'true' } }));
@@ -81,7 +87,17 @@ export default function EmployeesPage() {
 
   useEffect(() => {
     loadData(page, limit);
-  }, [page, limit, roleFilter]);
+  }, [page, limit, roleFilter, activeFilter, search, sortBy, sortDir]);
+
+  const handleSort = (col) => {
+    if (sortBy === col) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(col);
+      setSortDir('asc');
+    }
+    setPage(1);
+  };
 
   useEffect(() => {
     if (page > pagination.totalPages) setPage(pagination.totalPages);
@@ -338,7 +354,10 @@ export default function EmployeesPage() {
             type="text"
             placeholder="Search by name, email, or employee code..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             className="w-full pl-10 pr-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm"
           />
         </div>
@@ -357,6 +376,18 @@ export default function EmployeesPage() {
             </option>
           ))}
         </select>
+        <select
+          value={activeFilter}
+          onChange={(e) => {
+            setActiveFilter(e.target.value);
+            setPage(1);
+          }}
+          className="px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm"
+        >
+          <option value="">All Statuses</option>
+          <option value="true">Active</option>
+          <option value="false">Inactive</option>
+        </select>
       </div>
 
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs flex flex-col">
@@ -364,11 +395,11 @@ export default function EmployeesPage() {
           <table className="w-full text-sm text-left">
             <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500 sticky top-0 z-10">
               <tr>
-                <th className="px-4 py-3">Employee</th>
-                <th className="px-4 py-3">Role</th>
-                <th className="px-4 py-3">Reports To</th>
-                <th className="px-4 py-3">Team</th>
-                <th className="px-4 py-3">Status</th>
+                <SortableHeader label="Employee" column="name" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} />
+                <SortableHeader label="Role" column="role" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} />
+                <SortableHeader label="Reports To" column="manager_name" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} />
+                <SortableHeader label="Team" column="team_name" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} />
+                <SortableHeader label="Status" column="is_active" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} />
                 {canOnboard && <th className="px-4 py-3 text-right">Actions</th>}
               </tr>
             </thead>

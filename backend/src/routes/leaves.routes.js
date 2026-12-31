@@ -15,9 +15,33 @@ router.get('/', async (req, res, next) => {
     const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 20));
     const offset = (page - 1) * limit;
 
+    const { status, leave_type, search, sortBy, sortDir } = req.query;
     const scope = scopeForUser(req.user, 'l.user_id');
     const params = [...scope.params];
-    const where = `WHERE ${scope.sql}`;
+    const conditions = [scope.sql];
+    if (status && ['PENDING', 'APPROVED', 'REJECTED'].includes(status)) {
+      params.push(status);
+      conditions.push(`l.status = $${params.length}`);
+    }
+    if (leave_type && ['SICK', 'CASUAL', 'EARNED', 'UNPAID'].includes(leave_type)) {
+      params.push(leave_type);
+      conditions.push(`l.leave_type = $${params.length}`);
+    }
+    if (search && String(search).trim()) {
+      params.push(`%${String(search).trim()}%`);
+      conditions.push(`(u.name ILIKE $${params.length} OR l.reason ILIKE $${params.length})`);
+    }
+    const where = `WHERE ${conditions.join(' AND ')}`;
+
+    const SORT_MAP = {
+      employee_name: 'u.name',
+      leave_type: 'l.leave_type',
+      start_date: 'l.start_date',
+      status: 'l.status',
+      created_at: 'l.created_at',
+    };
+    const sortCol = SORT_MAP[sortBy] || 'l.created_at';
+    const dir = String(sortDir).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
 
     const countRes = await db.query(
       `SELECT COUNT(*)::int AS total FROM leaves l JOIN users u ON l.user_id = u.id ${where}`,
@@ -32,7 +56,7 @@ router.get('/', async (req, res, next) => {
        JOIN users u ON l.user_id = u.id
        LEFT JOIN users r ON l.reviewed_by = r.id
        ${where}
-       ORDER BY l.created_at DESC
+       ORDER BY ${sortCol} ${dir}, l.id DESC
        LIMIT $${listParams.length - 1} OFFSET $${listParams.length}`,
       listParams
     );

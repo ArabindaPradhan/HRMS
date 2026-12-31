@@ -14,6 +14,7 @@ import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import StatusBadge from '../components/StatusBadge';
 import Pagination from '../components/Pagination';
+import SortableHeader from '../components/SortableHeader';
 import useResponsivePageSize from '../hooks/useResponsivePageSize';
 
 const WEEKDAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
@@ -87,6 +88,10 @@ export default function AttendancePage() {
   const [regPage, setRegPage] = useState(1);
   const [regLimit, setRegLimit, regLimitIsAutomatic] = useResponsivePageSize();
   const [regPagination, setRegPagination] = useState({ page: 1, totalPages: 1, total: 0 });
+  const [regSearch, setRegSearch] = useState('');
+  const [regStatusFilter, setRegStatusFilter] = useState('');
+  const [regSortBy, setRegSortBy] = useState('created_at');
+  const [regSortDir, setRegSortDir] = useState('desc');
   const [regModalOpen, setRegModalOpen] = useState(false);
   const [regForm, setRegForm] = useState({
     work_date: toYMDInTimezone(new Date(), 'Asia/Kolkata'),
@@ -139,7 +144,10 @@ export default function AttendancePage() {
 
   const loadRegularizations = async (page = regPage, limit = regLimit) => {
     try {
-      const res = await api.get('/regularizations', { params: { page, limit } });
+      const params = { page, limit, sortBy: regSortBy, sortDir: regSortDir };
+      if (regStatusFilter) params.status = regStatusFilter;
+      if (regSearch.trim()) params.search = regSearch.trim();
+      const res = await api.get('/regularizations', { params });
       setRegularizations(res.data.regularizations || []);
       if (res.data.quota) setRegQuota(res.data.quota);
       if (res.data.pagination) setRegPagination(res.data.pagination);
@@ -154,7 +162,17 @@ export default function AttendancePage() {
 
   useEffect(() => {
     loadRegularizations(regPage, regLimit);
-  }, [regPage, regLimit]);
+  }, [regPage, regLimit, regStatusFilter, regSearch, regSortBy, regSortDir]);
+
+  const handleRegSort = (col) => {
+    if (regSortBy === col) {
+      setRegSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setRegSortBy(col);
+      setRegSortDir('asc');
+    }
+    setRegPage(1);
+  };
 
   useEffect(() => {
     if (regPage > regPagination.totalPages) setRegPage(regPagination.totalPages);
@@ -537,16 +555,36 @@ export default function AttendancePage() {
             </button>
           </div>
 
+          <div className="flex flex-wrap gap-3">
+            <input
+              type="text"
+              placeholder="Search by employee or reason..."
+              value={regSearch}
+              onChange={(e) => { setRegSearch(e.target.value); setRegPage(1); }}
+              className="flex-1 min-w-[200px] px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm"
+            />
+            <select
+              value={regStatusFilter}
+              onChange={(e) => { setRegStatusFilter(e.target.value); setRegPage(1); }}
+              className="px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm"
+            >
+              <option value="">All Statuses</option>
+              <option value="PENDING">Pending</option>
+              <option value="APPROVED">Approved</option>
+              <option value="REJECTED">Rejected</option>
+            </select>
+          </div>
+
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs flex flex-col">
             <div className="overflow-auto h-[calc(100vh-330px)] min-h-[300px]">
               <table className="w-full text-sm text-left">
                 <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500 sticky top-0 z-10">
                 <tr>
-                  <th className="px-4 py-3">Date</th>
-                  <th className="px-4 py-3">Employee</th>
+                  <SortableHeader label="Date" column="work_date" sortBy={regSortBy} sortDir={regSortDir} onSort={handleRegSort} />
+                  <SortableHeader label="Employee" column="employee_name" sortBy={regSortBy} sortDir={regSortDir} onSort={handleRegSort} />
                   <th className="px-4 py-3">Requested Time</th>
                   <th className="px-4 py-3">Reason</th>
-                  <th className="px-4 py-3">Status</th>
+                  <SortableHeader label="Status" column="status" sortBy={regSortBy} sortDir={regSortDir} onSort={handleRegSort} />
                   {canReview && <th className="px-4 py-3 text-right">Review</th>}
                 </tr>
               </thead>

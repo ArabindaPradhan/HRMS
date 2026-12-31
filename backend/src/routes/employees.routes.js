@@ -24,7 +24,7 @@ const ROLE_RANK = {
 
 router.get('/', requireRole('HR', 'MANAGER', 'JUNIOR_MANAGER', 'TEAM_LEADER'), async (req, res, next) => {
   try {
-    const { role, team_id, active } = req.query;
+    const { role, team_id, active, search, sortBy, sortDir } = req.query;
     const scope = scopeForUser(req.user, 'u.id');
     const params = [...scope.params];
     const conditions = [scope.sql];
@@ -36,10 +36,27 @@ router.get('/', requireRole('HR', 'MANAGER', 'JUNIOR_MANAGER', 'TEAM_LEADER'), a
       params.push(role);
       conditions.push(`u.role = $${params.length}`);
     }
-    if (active !== undefined) {
+    if (active === 'true' || active === 'false') {
       params.push(active === 'true');
       conditions.push(`u.is_active = $${params.length}`);
     }
+    if (search && String(search).trim()) {
+      params.push(`%${String(search).trim()}%`);
+      conditions.push(
+        `(u.name ILIKE $${params.length} OR u.email ILIKE $${params.length} OR COALESCE(u.employee_code, '') ILIKE $${params.length} OR COALESCE(u.designation, '') ILIKE $${params.length})`
+      );
+    }
+
+    const SORT_MAP = {
+      name: 'u.name',
+      role: 'u.role',
+      team_name: 't.name',
+      manager_name: 'manager.name',
+      is_active: 'u.is_active',
+      id: 'u.id',
+    };
+    const sortCol = SORT_MAP[sortBy] || 'u.id';
+    const dir = String(sortDir).toLowerCase() === 'desc' ? 'DESC' : 'ASC';
 
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
@@ -56,7 +73,7 @@ router.get('/', requireRole('HR', 'MANAGER', 'JUNIOR_MANAGER', 'TEAM_LEADER'), a
        LEFT JOIN teams t ON u.team_id = t.id
        LEFT JOIN users manager ON manager.id = u.manager_id
        ${where}
-       ORDER BY u.id ASC
+       ORDER BY ${sortCol} ${dir}, u.id ASC
        LIMIT $${listParams.length - 1} OFFSET $${listParams.length}`,
       listParams
     );
