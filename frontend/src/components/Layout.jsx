@@ -220,7 +220,7 @@ export default function Layout() {
         </header>
 
         <main className="flex-1 p-5 lg:p-6 overflow-y-auto">
-          <div className="w-full max-w-[1440px] mx-auto">
+          <div className="w-full max-w-[1920px] mx-auto">
             <Outlet />
           </div>
         </main>

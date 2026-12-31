@@ -4,6 +4,7 @@ import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import StatusBadge from '../components/StatusBadge';
 import Pagination from '../components/Pagination';
+import useResponsivePageSize from '../hooks/useResponsivePageSize';
 
 export default function LeavesPage() {
   const { user } = useAuth();
@@ -12,7 +13,7 @@ export default function LeavesPage() {
   const [leaves, setLeaves] = useState([]);
   const [quotas, setQuotas] = useState(null);
   const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(8);
+  const [limit, setLimit, limitIsAutomatic] = useResponsivePageSize();
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({
@@ -40,6 +41,10 @@ export default function LeavesPage() {
   useEffect(() => {
     loadLeaves(page, limit);
   }, [page, limit]);
+
+  useEffect(() => {
+    if (page > pagination.totalPages) setPage(pagination.totalPages);
+  }, [page, pagination.totalPages]);
 
   const handleApply = async (e) => {
     e.preventDefault();
@@ -247,6 +252,7 @@ export default function LeavesPage() {
           totalPages={pagination.totalPages}
           total={pagination.total}
           limit={limit}
+          limitIsAutomatic={limitIsAutomatic}
           onPageChange={(p) => setPage(p)}
           onLimitChange={(nextLimit) => { setLimit(nextLimit); setPage(1); }}
         />

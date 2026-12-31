@@ -14,6 +14,7 @@ import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import StatusBadge from '../components/StatusBadge';
 import Pagination from '../components/Pagination';
+import useResponsivePageSize from '../hooks/useResponsivePageSize';
 
 const WEEKDAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
 
@@ -84,7 +85,7 @@ export default function AttendancePage() {
   const [regularizations, setRegularizations] = useState([]);
   const [regQuota, setRegQuota] = useState({ limit: 3, used: 0, remaining: 3 });
   const [regPage, setRegPage] = useState(1);
-  const [regLimit, setRegLimit] = useState(8);
+  const [regLimit, setRegLimit, regLimitIsAutomatic] = useResponsivePageSize();
   const [regPagination, setRegPagination] = useState({ page: 1, totalPages: 1, total: 0 });
   const [regModalOpen, setRegModalOpen] = useState(false);
   const [regForm, setRegForm] = useState({
@@ -154,6 +155,10 @@ export default function AttendancePage() {
   useEffect(() => {
     loadRegularizations(regPage, regLimit);
   }, [regPage, regLimit]);
+
+  useEffect(() => {
+    if (regPage > regPagination.totalPages) setRegPage(regPagination.totalPages);
+  }, [regPage, regPagination.totalPages]);
 
   const handleCheckIn = async () => {
     setError('');
@@ -601,6 +606,7 @@ export default function AttendancePage() {
               totalPages={regPagination.totalPages}
               total={regPagination.total}
               limit={regLimit}
+              limitIsAutomatic={regLimitIsAutomatic}
               onPageChange={(p) => setRegPage(p)}
               onLimitChange={(nextLimit) => { setRegLimit(nextLimit); setRegPage(1); }}
             />

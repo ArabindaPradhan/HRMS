@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import StatusBadge from '../components/StatusBadge';
 import Pagination from '../components/Pagination';
 import ConfirmModal from '../components/ConfirmModal';
+import useResponsivePageSize from '../hooks/useResponsivePageSize';
 
 const ALL_ROLES = ['OWNER', 'HR', 'MANAGER', 'JUNIOR_MANAGER', 'TEAM_LEADER', 'EMPLOYEE'];
 const HR_ASSIGNABLE_ROLES = ['MANAGER', 'JUNIOR_MANAGER', 'TEAM_LEADER', 'EMPLOYEE'];
@@ -26,7 +27,7 @@ export default function EmployeesPage() {
   const [allManagers, setAllManagers] = useState([]);
   const [teams, setTeams] = useState([]);
   const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(8);
+  const [limit, setLimit, limitIsAutomatic] = useResponsivePageSize();
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
@@ -81,6 +82,10 @@ export default function EmployeesPage() {
   useEffect(() => {
     loadData(page, limit);
   }, [page, limit, roleFilter]);
+
+  useEffect(() => {
+    if (page > pagination.totalPages) setPage(pagination.totalPages);
+  }, [page, pagination.totalPages]);
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -442,6 +447,7 @@ export default function EmployeesPage() {
           totalPages={pagination.totalPages}
           total={pagination.total}
           limit={limit}
+          limitIsAutomatic={limitIsAutomatic}
           onPageChange={(p) => setPage(p)}
           onLimitChange={(nextLimit) => {
             setLimit(nextLimit);

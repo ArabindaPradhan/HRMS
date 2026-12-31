@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { History, RefreshCw } from 'lucide-react';
 import api from '../api/client';
 import Pagination from '../components/Pagination';
+import useResponsivePageSize from '../hooks/useResponsivePageSize';
 
 function formatJson(value) {
   if (value === null || value === undefined) return '—';
@@ -11,7 +12,7 @@ function formatJson(value) {
 export default function AuditPage() {
   const [events, setEvents] = useState([]);
   const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(20);
+  const [limit, setLimit, limitIsAutomatic] = useResponsivePageSize({ rowHeight: 88, headerHeight: 0, minPageSize: 4 });
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
   const [entityType, setEntityType] = useState('');
   const [loading, setLoading] = useState(true);
@@ -40,6 +41,10 @@ export default function AuditPage() {
   useEffect(() => {
     loadEvents(page, limit, entityType);
   }, [page, limit, entityType]);
+
+  useEffect(() => {
+    if (page > pagination.totalPages) setPage(pagination.totalPages);
+  }, [page, pagination.totalPages]);
 
   return (
     <div className="space-y-4">
@@ -87,7 +92,7 @@ export default function AuditPage() {
         ) : events.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">No audit events found.</div>
         ) : (
-          <div className="divide-y divide-slate-100">
+          <div className="max-h-[calc(100vh-330px)] min-h-[300px] overflow-auto divide-y divide-slate-100">
             {events.map((event) => (
               <article key={event.id} className="p-4 sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-2">
@@ -128,6 +133,7 @@ export default function AuditPage() {
           totalPages={pagination.totalPages}
           total={pagination.total}
           limit={limit}
+          limitIsAutomatic={limitIsAutomatic}
           onPageChange={setPage}
           onLimitChange={(nextLimit) => { setLimit(nextLimit); setPage(1); }}
         />

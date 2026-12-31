@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
-export default function Pagination({ page, totalPages, total, limit = 8, onPageChange, onLimitChange }) {
+export default function Pagination({ page, totalPages, total, limit = 8, limitIsAutomatic = false, onPageChange, onLimitChange }) {
   return (
     <div className="px-4 py-3 min-h-[50px] border-t border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600 shrink-0">
       <div className="flex flex-wrap items-center gap-3">
@@ -24,11 +24,12 @@ export default function Pagination({ page, totalPages, total, limit = 8, onPageC
           <label className="inline-flex items-center gap-1.5 text-slate-500">
             <span>Rows:</span>
             <select
-              value={limit}
-              onChange={(e) => onLimitChange(Number(e.target.value))}
+              value={limitIsAutomatic ? 'auto' : limit}
+              onChange={(e) => onLimitChange(e.target.value === 'auto' ? 'auto' : Number(e.target.value))}
               className="px-2 py-1 rounded-lg border border-slate-300 bg-white text-slate-800 font-semibold focus:outline-none focus:ring-1 focus:ring-indigo-500"
             >
-              {[8, 10, 20, 50].map((opt) => (
+              <option value="auto">Auto ({limit})</option>
+              {[8, 10, 20, 50, 100].map((opt) => (
                 <option key={opt} value={opt}>
                   {opt}
                 </option>

@@ -4,6 +4,7 @@ import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import StatusBadge from '../components/StatusBadge';
 import Pagination from '../components/Pagination';
+import useResponsivePageSize from '../hooks/useResponsivePageSize';
 
 function formatDuration(seconds) {
   const mins = Math.floor((seconds || 0) / 60);
@@ -19,7 +20,7 @@ export default function TasksPage() {
   const [projects, setProjects] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(8);
+  const [limit, setLimit, limitIsAutomatic] = useResponsivePageSize();
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
 
   const [adjustTask, setAdjustTask] = useState(null);
@@ -72,6 +73,10 @@ export default function TasksPage() {
   useEffect(() => {
     loadData(page, limit);
   }, [page, limit, statusFilter, projectFilter]);
+
+  useEffect(() => {
+    if (page > pagination.totalPages) setPage(pagination.totalPages);
+  }, [page, pagination.totalPages]);
 
   const handleCreateProject = async (e) => {
     e.preventDefault();
@@ -432,6 +437,7 @@ export default function TasksPage() {
           totalPages={pagination.totalPages}
           total={pagination.total}
           limit={limit}
+          limitIsAutomatic={limitIsAutomatic}
           onPageChange={(p) => setPage(p)}
           onLimitChange={(nextLimit) => { setLimit(nextLimit); setPage(1); }}
         />
