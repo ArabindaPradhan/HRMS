@@ -61,6 +61,7 @@ HRMS/
 │       ├── context/
 │       │   └── AuthContext.jsx     # Auth state & role helpers
 │       ├── components/
+│       │   ├── ConfirmModal.jsx    # Custom confirmation dialog
 │       │   ├── Layout.jsx          # Role-based sidebar + topbar
 │       │   ├── Pagination.jsx      # Server-backed page navigator
 │       │   ├── StatCard.jsx

@@ -9,12 +9,14 @@ const router = express.Router();
 router.use(authenticate, requireRole('OWNER'));
 
 async function getSampleCounts(client) {
-  const [users, teams, projects, tasks, leaves] = await Promise.all([
+  const [users, teams, projects, tasks, leaves, regularizations, attendance] = await Promise.all([
     client.query(`SELECT COUNT(*)::int AS c FROM users WHERE is_sample = TRUE`),
     client.query(`SELECT COUNT(*)::int AS c FROM teams WHERE is_sample = TRUE`),
     client.query(`SELECT COUNT(*)::int AS c FROM projects WHERE is_sample = TRUE`),
     client.query(`SELECT COUNT(*)::int AS c FROM tasks WHERE is_sample = TRUE`),
     client.query(`SELECT COUNT(*)::int AS c FROM leaves WHERE is_sample = TRUE`),
+    client.query(`SELECT COUNT(*)::int AS c FROM attendance_regularizations WHERE is_sample = TRUE`),
+    client.query(`SELECT COUNT(*)::int AS c FROM attendance WHERE is_sample = TRUE`),
   ]);
   return {
     users: users.rows[0].c,
@@ -22,6 +24,8 @@ async function getSampleCounts(client) {
     projects: projects.rows[0].c,
     tasks: tasks.rows[0].c,
     leaves: leaves.rows[0].c,
+    regularizations: regularizations.rows[0].c,
+    attendance: attendance.rows[0].c,
   };
 }
 
@@ -145,22 +149,71 @@ router.post('/load', async (req, res, next) => {
           [compRes.rows[0].id, empId, actualSecs]
         );
 
-        // Sample attendance for yesterday
-        await client.query(
-          `INSERT INTO attendance (user_id, work_date, check_in, check_out, status, source, is_sample)
-           VALUES ($1, CURRENT_DATE - 1, NOW() - INTERVAL '1 day', NOW() - INTERVAL '16 hours', 'PRESENT', 'DESKTOP_AUTO', TRUE)
-           ON CONFLICT (user_id, work_date) DO NOTHING`,
-          [empId]
-        );
-
-        // Sample leave for first member
-        if (i === 0) {
+        // Multi-day sample attendance (last 3 days: Present + 1 Missed Checkout)
+        for (let d = 1; d <= 3; d++) {
+          const missedOut = d === 2 && i === 0;
           await client.query(
-            `INSERT INTO leaves (user_id, leave_type, start_date, end_date, reason, status, is_sample)
-             VALUES ($1, 'CASUAL', CURRENT_DATE + 2, CURRENT_DATE + 3, 'Sample leave request', 'PENDING', TRUE)`,
-            [empId]
+            `INSERT INTO attendance (user_id, work_date, check_in, check_out, status, source, is_sample)
+             VALUES (
+               $1,
+               CURRENT_DATE - $2::int,
+               (CURRENT_DATE - $2::int) + TIME '10:05:00',
+               ${missedOut ? 'NULL' : `(CURRENT_DATE - $2::int) + TIME '19:10:00'`},
+               'PRESENT',
+               'DESKTOP_AUTO',
+               TRUE
+             )
+             ON CONFLICT (user_id, work_date) DO NOTHING`,
+            [empId, d]
           );
         }
+
+        // Sample regularization requests (PENDING for member 0, APPROVED for member 1)
+        if (i === 0) {
+          await client.query(
+            `INSERT INTO attendance_regularizations (user_id, work_date, requested_check_in, requested_check_out, reason, status, is_sample)
+             VALUES ($1, CURRENT_DATE - 2, (CURRENT_DATE - 2) + TIME '10:00:00', (CURRENT_DATE - 2) + TIME '19:00:00', 'Sample missed checkout on client call', 'PENDING', TRUE)`,
+            [empId]
+          );
+        } else if (i === 1) {
+          await client.query(
+            `INSERT INTO attendance_regularizations (user_id, work_date, requested_check_in, requested_check_out, reason, status, reviewed_by, review_note, is_sample)
+             VALUES ($1, CURRENT_DATE - 4, (CURRENT_DATE - 4) + TIME '10:00:00', (CURRENT_DATE - 4) + TIME '19:00:00', 'Sample system reboot recovery', 'APPROVED', $2, 'Approved sample request', TRUE)`,
+            [empId, leaderId]
+          );
+        }
+
+        // Sample stale open timer for Timer Review (first member of first team)
+        if (i === 0 && def.leader.code === 'SMP-101') {
+          const staleTaskRes = await client.query(
+            `INSERT INTO tasks (title, description, assigned_to, assigned_by, team_id, project_id, target_minutes, priority, status, is_sample)
+             VALUES ($1, 'Sample task with stale heartbeat for Timer Review', $2, $3, $4, $5, 45, 'HIGH', 'IN_PROGRESS', TRUE)
+             RETURNING id`,
+            [`${def.project}: Stale Timer Review Demo`, empId, leaderId, teamId, projectId]
+          );
+          await client.query(
+            `INSERT INTO time_logs (task_id, user_id, started_at, last_heartbeat, ended_at, duration_seconds, is_sample)
+             VALUES ($1, $2, NOW() - INTERVAL '25 minutes', NOW() - INTERVAL '10 minutes', NULL, 0, TRUE)`,
+            [staleTaskRes.rows[0].id, empId]
+          );
+        }
+
+        // Sample leaves (mix of PENDING, APPROVED, REJECTED)
+        const leaveStatuses = ['PENDING', 'APPROVED', 'REJECTED'];
+        const leaveStatus = leaveStatuses[i % leaveStatuses.length];
+        await client.query(
+          `INSERT INTO leaves (user_id, leave_type, start_date, end_date, reason, status, reviewed_by, is_sample)
+           VALUES ($1, $2, CURRENT_DATE + $3::int, CURRENT_DATE + $4::int, $5, $6, $7, TRUE)`,
+          [
+            empId,
+            i === 1 ? 'SICK' : 'CASUAL',
+            i + 2,
+            i + 3,
+            `Sample ${leaveStatus.toLowerCase()} leave request`,
+            leaveStatus,
+            leaveStatus === 'PENDING' ? null : leaderId,
+          ]
+        );
       }
     }
 

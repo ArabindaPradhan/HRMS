@@ -4,6 +4,7 @@ import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import StatusBadge from '../components/StatusBadge';
 import Pagination from '../components/Pagination';
+import ConfirmModal from '../components/ConfirmModal';
 
 const ALL_ROLES = ['OWNER', 'HR', 'MANAGER', 'JUNIOR_MANAGER', 'TEAM_LEADER', 'EMPLOYEE'];
 const HR_ASSIGNABLE_ROLES = ['MANAGER', 'JUNIOR_MANAGER', 'TEAM_LEADER', 'EMPLOYEE'];
@@ -56,6 +57,8 @@ export default function EmployeesPage() {
   const [success, setSuccess] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
+  const [deactivateEmp, setDeactivateEmp] = useState(null);
+  const [deactivating, setDeactivating] = useState(false);
 
   const loadData = async (targetPage = page, targetLimit = limit) => {
     try {
@@ -163,16 +166,20 @@ export default function EmployeesPage() {
     }
   };
 
-  const handleDeactivate = async (emp) => {
-    if (!confirm(`Deactivate ${emp.name}?`)) return;
+  const handleDeactivate = async () => {
+    if (!deactivateEmp) return;
     setError('');
     setSuccess('');
+    setDeactivating(true);
     try {
-      await api.delete(`/employees/${emp.id}`);
-      setSuccess(`${emp.name} deactivated.`);
+      await api.delete(`/employees/${deactivateEmp.id}`);
+      setSuccess(`${deactivateEmp.name} deactivated.`);
+      setDeactivateEmp(null);
       await loadData(page, limit);
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to deactivate employee');
+    } finally {
+      setDeactivating(false);
     }
   };
 
@@ -414,7 +421,7 @@ export default function EmployeesPage() {
                             {emp.is_active && (
                               <button
                                 type="button"
-                                onClick={() => handleDeactivate(emp)}
+                                onClick={() => setDeactivateEmp(emp)}
                                 className="text-xs font-medium text-rose-600 hover:underline cursor-pointer"
                               >
                                 Deactivate
@@ -559,6 +566,16 @@ export default function EmployeesPage() {
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(deactivateEmp)}
+        title="Deactivate Employee?"
+        message={`Are you sure you want to deactivate ${deactivateEmp?.name || 'this employee'}? Their historical tasks, attendance, and time logs will be preserved.`}
+        confirmLabel={deactivating ? 'Deactivating...' : 'Deactivate'}
+        busy={deactivating}
+        onConfirm={handleDeactivate}
+        onCancel={() => setDeactivateEmp(null)}
+      />
     </div>
   );
 }

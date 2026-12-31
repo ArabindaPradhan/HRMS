@@ -16,6 +16,7 @@ import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import StatCard from '../components/StatCard';
 import StatusBadge from '../components/StatusBadge';
+import ConfirmModal from '../components/ConfirmModal';
 
 function formatDuration(seconds) {
   const hrs = Math.floor((seconds || 0) / 3600);
@@ -32,6 +33,7 @@ export default function DashboardPage() {
   const [leaves, setLeaves] = useState([]);
   const [sampleStatus, setSampleStatus] = useState(null);
   const [sampleBusy, setSampleBusy] = useState(false);
+  const [removeModalOpen, setRemoveModalOpen] = useState(false);
   const [sampleNotice, setSampleNotice] = useState('');
   const [error, setError] = useState('');
 
@@ -70,13 +72,16 @@ export default function DashboardPage() {
   };
 
   const handleRemoveSample = async () => {
-    if (!confirm('Remove all loaded sample data? Your manually created records will be kept untouched.')) return;
     setError('');
     setSampleNotice('');
     setSampleBusy(true);
     try {
       await api.delete('/sample-data');
-      setSampleStatus({ loaded: false, counts: { users: 0, teams: 0, projects: 0, tasks: 0, leaves: 0 } });
+      setSampleStatus({
+        loaded: false,
+        counts: { users: 0, teams: 0, projects: 0, tasks: 0, leaves: 0, regularizations: 0, attendance: 0 },
+      });
+      setRemoveModalOpen(false);
       setSampleNotice('Sample data removed. All manual company records were preserved.');
       await loadDashboard();
     } catch (err) {
@@ -146,8 +151,8 @@ export default function DashboardPage() {
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
                 {sampleStatus.loaded
-                  ? `${sampleStatus.counts.users} sample users · ${sampleStatus.counts.teams} teams · ${sampleStatus.counts.tasks} tasks loaded. Removing sample data will never touch manual entries.`
-                  : 'Load demo teams, Team Leaders, employees, projects, tasks, and leaves to preview workflows.'}
+                  ? `${sampleStatus.counts.users} users · ${sampleStatus.counts.teams} teams · ${sampleStatus.counts.tasks} tasks · ${sampleStatus.counts.attendance || 0} attendance · ${sampleStatus.counts.regularizations || 0} regularizations loaded.`
+                  : 'Load demo teams, Team Leaders, employees, projects, tasks, attendance, regularizations, leaves, and a stale timer to preview all workflows.'}
               </p>
             </div>
           </div>
@@ -156,7 +161,7 @@ export default function DashboardPage() {
             <button
               type="button"
               disabled={sampleBusy}
-              onClick={handleRemoveSample}
+              onClick={() => setRemoveModalOpen(true)}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-xs transition disabled:opacity-60 cursor-pointer"
             >
               {sampleBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
@@ -315,6 +320,16 @@ export default function DashboardPage() {
           )}
         </div>
       </div>
+
+      <ConfirmModal
+        open={removeModalOpen}
+        title="Remove Sample Data?"
+        message="This will remove only the loaded sample teams, employees, projects, tasks, attendance, regularizations, and leaves. Your manually created company records will remain untouched."
+        confirmLabel={sampleBusy ? 'Removing...' : 'Remove Sample Data'}
+        busy={sampleBusy}
+        onConfirm={handleRemoveSample}
+        onCancel={() => setRemoveModalOpen(false)}
+      />
     </div>
   );
 }
