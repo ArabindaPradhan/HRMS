@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Network, RefreshCw, Users, GitBranch, List } from 'lucide-react';
 import api from '../api/client';
 import StatusBadge from '../components/StatusBadge';
+import { Skeleton } from '../components/Skeleton';
 
 function OrgCard({ person }) {
   return (
@@ -103,9 +104,9 @@ export default function OrganizationPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 mr-2">
+          <span className="mr-2 inline-flex items-center gap-1.5 text-xs font-medium text-slate-600">
             <Users className="h-4 w-4" />
-            {count} people
+            {loading && hierarchy.length === 0 ? <Skeleton className="h-3.5 w-16" /> : `${count} people`}
           </span>
           <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5">
             <button
@@ -148,8 +149,14 @@ export default function OrganizationPage() {
       )}
 
       {loading && hierarchy.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-          Loading hierarchy…
+        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-6" aria-busy="true">
+          <div className="flex flex-col items-center gap-4">
+            <Skeleton className="h-20 w-56 rounded-xl" />
+            <Skeleton className="h-5 w-px rounded-none" />
+            <div className="grid w-full grid-cols-1 justify-items-center gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {Array.from({ length: 4 }, (_, index) => <Skeleton key={`org-skeleton-${index}`} className="h-20 w-full max-w-56 rounded-xl" />)}
+            </div>
+          </div>
         </div>
       ) : hierarchy.length === 0 ? (
         <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">

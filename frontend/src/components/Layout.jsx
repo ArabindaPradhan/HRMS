@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   History,
   Network,
+  Loader2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import StatusBadge from './StatusBadge';
@@ -92,7 +93,7 @@ export default function Layout() {
 
   const sidebarContent = (
     <>
-      <div className="px-4 py-4 border-b border-slate-800/80 flex items-center justify-between gap-3">
+      <div className="shrink-0 border-b border-slate-800/80 px-4 py-4 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-xl bg-indigo-600 flex items-center justify-center shadow-sm">
             <Timer className="w-4 h-4 text-white" />
@@ -111,7 +112,7 @@ export default function Layout() {
         </button>
       </div>
 
-      <nav className="flex-1 p-3 space-y-1">
+      <nav className="min-h-0 flex-1 overflow-y-auto p-3 space-y-1">
         <p className="px-3 pt-1 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
           Workspace
         </p>
@@ -138,7 +139,7 @@ export default function Layout() {
         })}
       </nav>
 
-      <div className="p-3.5 border-t border-slate-800/80 bg-slate-900/40">
+      <div className="shrink-0 border-t border-slate-800/80 bg-slate-900/40 p-3.5">
         <div className="flex items-center gap-2.5 mb-2.5">
           <div className="w-8 h-8 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-300 flex items-center justify-center text-xs font-bold shrink-0">
             {initials}
@@ -178,9 +179,9 @@ export default function Layout() {
   );
 
   return (
-    <div className="min-h-screen flex bg-slate-50 text-slate-900">
+    <div className="flex h-screen min-h-screen overflow-hidden bg-slate-50 text-slate-900">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex w-60 bg-slate-950 text-slate-100 flex-col shrink-0 border-r border-slate-800">
+      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-slate-800 bg-slate-950 text-slate-100 lg:flex">
         {sidebarContent}
       </aside>
 
@@ -197,7 +198,7 @@ export default function Layout() {
         </div>
       )}
 
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="h-14 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <button
@@ -219,8 +220,8 @@ export default function Layout() {
           </div>
         </header>
 
-        <main className="flex-1 p-5 lg:p-6 overflow-y-auto">
-          <div className="w-full max-w-[1920px] mx-auto">
+        <main className="min-h-0 flex-1 overflow-y-auto p-5 lg:p-6">
+          <div key={location.pathname} className="page-enter w-full max-w-[1920px] mx-auto">
             <Outlet />
           </div>
         </main>
@@ -258,6 +259,7 @@ export default function Layout() {
                 <div className="flex justify-end gap-2">
                   <button type="button" onClick={() => setPasswordModalOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700">Cancel</button>
                   <button type="submit" disabled={passwordSaving} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
+                    {passwordSaving && <Loader2 className="mr-1.5 inline h-4 w-4 animate-spin" />}
                     {passwordSaving ? 'Updating…' : 'Update password'}
                   </button>
                 </div>

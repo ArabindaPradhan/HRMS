@@ -6,6 +6,8 @@ import StatusBadge from '../components/StatusBadge';
 import Pagination from '../components/Pagination';
 import SortableHeader from '../components/SortableHeader';
 import useResponsivePageSize from '../hooks/useResponsivePageSize';
+import { TableSkeletonRows } from '../components/Skeleton';
+import FormModal from '../components/FormModal';
 
 function formatDuration(seconds) {
   const mins = Math.floor((seconds || 0) / 60);
@@ -48,10 +50,12 @@ export default function TasksPage() {
   });
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [loading, setLoading] = useState(true);
   const [submittingProject, setSubmittingProject] = useState(false);
   const [submittingTask, setSubmittingTask] = useState(false);
 
   const loadData = async (targetPage = page, targetLimit = limit) => {
+    setLoading(true);
     try {
       const params = { page: targetPage, limit: targetLimit };
       if (statusFilter) params.status = statusFilter;
@@ -77,6 +81,8 @@ export default function TasksPage() {
       }
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to load tasks');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -188,18 +194,20 @@ export default function TasksPage() {
         {canManage && (
           <div className="flex flex-wrap gap-2">
             <button
-              onClick={() => { setShowProjectForm((v) => !v); setShowForm(false); }}
+              type="button"
+              onClick={() => { setShowProjectForm(true); setShowForm(false); }}
               className="flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 rounded-xl text-sm font-semibold shadow-2xs cursor-pointer"
             >
               <FolderKanban className="w-4 h-4 text-indigo-600" />
               New Project
             </button>
             <button
-              onClick={() => { setShowForm((v) => !v); setShowProjectForm(false); }}
+              type="button"
+              onClick={() => { setShowForm(true); setShowProjectForm(false); }}
               className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold shadow-xs cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              {showForm ? 'Close Form' : 'Assign Task'}
+              Assign Task
             </button>
           </div>
         )}
@@ -216,9 +224,17 @@ export default function TasksPage() {
         </div>
       )}
 
-      {canManage && showProjectForm && (
-        <form onSubmit={handleCreateProject} className="bg-white rounded-xl border border-slate-200 p-5 space-y-3 shadow-xs">
-          <h3 className="font-semibold text-slate-900">Create Project</h3>
+      {canManage && (
+        <FormModal
+          open={showProjectForm}
+          title="Create Project"
+          description="Add a project to organize related tasks."
+          onClose={() => setShowProjectForm(false)}
+          busy={submittingProject}
+          maxWidth="max-w-2xl"
+        >
+        <form onSubmit={handleCreateProject} className="space-y-4">
+          {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <input
               required
@@ -235,8 +251,8 @@ export default function TasksPage() {
             />
           </div>
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setShowProjectForm(false)} className="px-4 py-2 rounded-xl border border-slate-200 text-sm text-slate-600 cursor-pointer">
-              Cancel
+            <button type="button" disabled={submittingProject} onClick={() => setShowProjectForm(false)} className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer">
+              Close
             </button>
             <button
               type="submit"
@@ -248,11 +264,20 @@ export default function TasksPage() {
             </button>
           </div>
         </form>
+        </FormModal>
       )}
 
-      {canManage && showForm && (
-        <form onSubmit={handleAssign} className="bg-white rounded-xl border border-slate-200 p-5 space-y-3 shadow-xs">
-          <h3 className="font-semibold text-slate-900">Assign New Task</h3>
+      {canManage && (
+        <FormModal
+          open={showForm}
+          title="Assign New Task"
+          description="Choose an employee, set a target, and add optional project details."
+          onClose={() => setShowForm(false)}
+          busy={submittingTask}
+          maxWidth="max-w-4xl"
+        >
+        <form onSubmit={handleAssign} className="space-y-4">
+          {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
             <input
               required
@@ -316,8 +341,8 @@ export default function TasksPage() {
             </select>
           </div>
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setShowForm(false)} className="px-4 py-2 rounded-xl border border-slate-200 text-sm text-slate-600 cursor-pointer">
-              Cancel
+            <button type="button" disabled={submittingTask} onClick={() => setShowForm(false)} className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer">
+              Close
             </button>
             <button
               type="submit"
@@ -329,6 +354,7 @@ export default function TasksPage() {
             </button>
           </div>
         </form>
+        </FormModal>
       )}
 
       {/* Search & Filters */}
@@ -379,7 +405,7 @@ export default function TasksPage() {
 
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs flex flex-col">
         <div className="overflow-auto h-[calc(100vh-330px)] min-h-[300px]">
-          <table className="w-full text-sm text-left">
+          <table className="w-full text-sm text-left" aria-busy={loading}>
             <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500 sticky top-0 z-10">
             <tr>
               <SortableHeader label="Task & Project" column="title" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} />
@@ -391,7 +417,9 @@ export default function TasksPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {filtered.length === 0 ? (
+            {loading ? (
+              <TableSkeletonRows rows={Math.min(limit, 20)} columns={canManage ? 6 : 5} />
+            ) : filtered.length === 0 ? (
               <tr>
                 <td colSpan={6} className="px-4 py-12 text-center text-slate-400">
                   No tasks found.
@@ -533,7 +561,8 @@ export default function TasksPage() {
                 <button type="button" onClick={() => setAdjustTask(null)} className="px-4 py-2 rounded-xl border border-slate-200 text-sm text-slate-600 cursor-pointer">
                   Cancel
                 </button>
-                <button type="submit" disabled={savingTarget} className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold cursor-pointer">
+                <button type="submit" disabled={savingTarget} className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold disabled:opacity-60 cursor-pointer">
+                  {savingTarget && <Loader2 className="h-4 w-4 animate-spin" />}
                   {savingTarget ? 'Saving...' : 'Save Target Time'}
                 </button>
               </div>

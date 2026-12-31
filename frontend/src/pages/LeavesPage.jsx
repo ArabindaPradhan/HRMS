@@ -6,6 +6,8 @@ import StatusBadge from '../components/StatusBadge';
 import Pagination from '../components/Pagination';
 import SortableHeader from '../components/SortableHeader';
 import useResponsivePageSize from '../hooks/useResponsivePageSize';
+import { TableSkeletonRows } from '../components/Skeleton';
+import FormModal from '../components/FormModal';
 
 export default function LeavesPage() {
   const { user } = useAuth();
@@ -30,10 +32,13 @@ export default function LeavesPage() {
   });
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [reviewingId, setReviewingId] = useState(null);
+  const [reviewingStatus, setReviewingStatus] = useState(null);
 
   const loadLeaves = async (targetPage = page, targetLimit = limit) => {
+    setLoading(true);
     try {
       const params = { page: targetPage, limit: targetLimit, sortBy, sortDir };
       if (typeFilter) params.leave_type = typeFilter;
@@ -45,6 +50,8 @@ export default function LeavesPage() {
       if (res.data.pagination) setPagination(res.data.pagination);
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to load leaves');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -88,6 +95,7 @@ export default function LeavesPage() {
     setError('');
     setSuccess('');
     setReviewingId(id);
+    setReviewingStatus(status);
     try {
       await api.patch(`/leaves/${id}`, { status });
       setSuccess(`Leave request ${status.toLowerCase()}.`);
@@ -96,6 +104,7 @@ export default function LeavesPage() {
       setError(err.response?.data?.error || 'Failed to update leave status');
     } finally {
       setReviewingId(null);
+      setReviewingStatus(null);
     }
   };
 
@@ -109,11 +118,12 @@ export default function LeavesPage() {
           </p>
         </div>
         <button
-          onClick={() => setShowForm((v) => !v)}
+          type="button"
+          onClick={() => setShowForm(true)}
           className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold shadow-xs cursor-pointer"
         >
           <CalendarPlus className="w-4 h-4" />
-          {showForm ? 'Close Form' : 'Apply for Leave'}
+          Apply for Leave
         </button>
       </div>
 
@@ -147,9 +157,16 @@ export default function LeavesPage() {
         </div>
       )}
 
-      {showForm && (
-        <form onSubmit={handleApply} className="bg-white rounded-xl border border-slate-200 p-5 space-y-3 shadow-xs">
-          <h3 className="font-semibold text-slate-900">Apply for Leave</h3>
+      <FormModal
+        open={showForm}
+        title="Apply for Leave"
+        description="Choose the leave type and dates, then add a short reason."
+        onClose={() => setShowForm(false)}
+        busy={submitting}
+        maxWidth="max-w-3xl"
+      >
+        <form onSubmit={handleApply} className="space-y-4">
+          {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
             <select
               value={form.leave_type}
@@ -187,21 +204,22 @@ export default function LeavesPage() {
             <button
               type="button"
               onClick={() => setShowForm(false)}
-              className="px-4 py-2 rounded-xl border border-slate-200 text-sm text-slate-600 cursor-pointer"
+              disabled={submitting}
+              className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
             >
-              Cancel
+              Close
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold shadow-xs transition disabled:opacity-60 cursor-pointer"
+              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:opacity-60 cursor-pointer"
             >
               {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-              {submitting ? 'Submitting...' : 'Submit Request'}
+              {submitting ? 'Submitting...' : 'Apply for Leave'}
             </button>
           </div>
         </form>
-      )}
+      </FormModal>
 
       {/* Search & Filters */}
       <div className="flex flex-wrap gap-3">
@@ -240,7 +258,7 @@ export default function LeavesPage() {
 
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs flex flex-col">
         <div className="overflow-auto h-[calc(100vh-330px)] min-h-[300px]">
-          <table className="w-full text-sm text-left">
+          <table className="w-full text-sm text-left" aria-busy={loading}>
             <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500 sticky top-0 z-10">
             <tr>
               <SortableHeader label="Employee" column="employee_name" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} />
@@ -252,7 +270,9 @@ export default function LeavesPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {leaves.length === 0 ? (
+            {loading ? (
+              <TableSkeletonRows rows={Math.min(limit, 20)} columns={canReview ? 6 : 5} />
+            ) : leaves.length === 0 ? (
               <tr>
                 <td colSpan={6} className="px-4 py-12 text-center text-slate-400">
                   No leave requests yet.
@@ -280,8 +300,8 @@ export default function LeavesPage() {
                             onClick={() => handleReview(l.id, 'APPROVED')}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow-2xs transition disabled:opacity-60 cursor-pointer"
                           >
-                            <Check className="w-3.5 h-3.5" />
-                            Approve
+                            {reviewingId === l.id && reviewingStatus === 'APPROVED' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                            {reviewingId === l.id && reviewingStatus === 'APPROVED' ? 'Saving…' : 'Approve'}
                           </button>
                           <button
                             type="button"
@@ -289,8 +309,8 @@ export default function LeavesPage() {
                             onClick={() => handleReview(l.id, 'REJECTED')}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 rounded-lg shadow-2xs transition disabled:opacity-60 cursor-pointer"
                           >
-                            <X className="w-3.5 h-3.5" />
-                            Reject
+                            {reviewingId === l.id && reviewingStatus === 'REJECTED' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <X className="w-3.5 h-3.5" />}
+                            {reviewingId === l.id && reviewingStatus === 'REJECTED' ? 'Saving…' : 'Reject'}
                           </button>
                         </div>
                       )}

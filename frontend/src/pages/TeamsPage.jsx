@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Layers, Plus, Users, ChevronDown, Loader2 } from 'lucide-react';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { CardSkeleton } from '../components/Skeleton';
+import FormModal from '../components/FormModal';
 
 function classifyTier(emp) {
   if (emp.role === 'TEAM_LEADER') return { rank: 1, label: 'Team Leader', badge: 'bg-indigo-100 text-indigo-800' };
@@ -82,8 +84,10 @@ export default function TeamsPage() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   const loadData = async () => {
+    setLoading(true);
     try {
       const [tRes, eRes] = await Promise.all([
         api.get('/teams'),
@@ -93,6 +97,8 @@ export default function TeamsPage() {
       setEmployees(eRes.data.employees || []);
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to load teams');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -135,11 +141,12 @@ export default function TeamsPage() {
         </div>
         {canCreateTeam && (
           <button
-            onClick={() => setShowForm((v) => !v)}
+            type="button"
+            onClick={() => setShowForm(true)}
             className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold shadow-xs cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            {showForm ? 'Close Form' : 'Create Team'}
+            Create Team
           </button>
         )}
       </div>
@@ -155,9 +162,17 @@ export default function TeamsPage() {
         </div>
       )}
 
-      {canCreateTeam && showForm && (
-        <form onSubmit={handleCreate} className="bg-white rounded-xl border border-slate-200 p-5 space-y-3 shadow-xs">
-          <h3 className="font-semibold text-slate-900">Create Team</h3>
+      {canCreateTeam && (
+        <FormModal
+          open={showForm}
+          title="Create Team"
+          description="Create the team and optionally assign its team leader."
+          onClose={() => setShowForm(false)}
+          busy={submitting}
+          maxWidth="max-w-3xl"
+        >
+        <form onSubmit={handleCreate} className="space-y-4">
+          {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <input
               required
@@ -191,9 +206,10 @@ export default function TeamsPage() {
             <button
               type="button"
               onClick={() => setShowForm(false)}
-              className="px-4 py-2 rounded-xl border border-slate-200 text-sm text-slate-600 cursor-pointer"
+              disabled={submitting}
+              className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
             >
-              Cancel
+              Close
             </button>
             <button
               type="submit"
@@ -205,9 +221,14 @@ export default function TeamsPage() {
             </button>
           </div>
         </form>
+        </FormModal>
       )}
 
-      {teams.length === 0 ? (
+      {loading ? (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3" aria-busy="true">
+          {Array.from({ length: 6 }, (_, index) => <CardSkeleton key={`team-skeleton-${index}`} className="h-40" />)}
+        </div>
+      ) : teams.length === 0 ? (
         <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-400">
           No teams available.
         </div>

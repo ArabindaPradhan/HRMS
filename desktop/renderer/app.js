@@ -16,6 +16,11 @@ const state = {
   activeTimer: null,
   tickInterval: null,
   heartbeatInterval: null,
+  dashboardLoading: false,
+  dashboardLoaded: false,
+  dashboardError: '',
+  timerActionBusy: false,
+  startingTaskId: null,
 };
 
 const loginView = document.getElementById('login-view');
@@ -26,6 +31,8 @@ const userSubtitle = document.getElementById('user-subtitle');
 const loginError = document.getElementById('login-error');
 
 const activeCard = document.getElementById('active-timer-card');
+const activeTimerLoading = document.getElementById('active-timer-loading');
+const profileCard = document.getElementById('profile-card');
 const activeTitle = document.getElementById('active-task-title');
 const targetLabel = document.getElementById('timer-target-label');
 const timerClock = document.getElementById('timer-clock');
@@ -35,6 +42,16 @@ const tasksList = document.getElementById('tasks-list');
 
 const tabOpenBtn = document.getElementById('tab-open');
 const tabCompletedBtn = document.getElementById('tab-completed');
+const refreshBtn = document.getElementById('refresh-btn');
+const loginBtn = document.getElementById('login-btn');
+
+function setButtonBusy(button, busy) {
+  if (!button) return;
+  button.disabled = busy;
+  button.classList.toggle('loading', busy);
+  const spinner = button.querySelector('.button-spinner');
+  if (spinner) spinner.classList.toggle('hidden', !busy);
+}
 
 document.getElementById('api-url').value = state.apiUrl;
 document.getElementById('web-url').value = state.webUrl;
@@ -158,6 +175,27 @@ function renderActiveTimer() {
 
 function renderTasksList() {
   tasksList.innerHTML = '';
+  if (state.dashboardLoading) {
+    tasksList.setAttribute('aria-busy', 'true');
+    tasksList.innerHTML = Array.from({ length: 3 }, () => `
+      <div class="task-skeleton" aria-hidden="true">
+        <span class="skeleton skeleton-title"></span>
+        <span class="skeleton skeleton-meta"></span>
+        <span class="skeleton skeleton-bar"></span>
+      </div>
+    `).join('');
+    return;
+  }
+
+  tasksList.removeAttribute('aria-busy');
+  if (state.dashboardError && state.tasks.length === 0) {
+    const errorMessage = document.createElement('p');
+    errorMessage.className = 'empty-msg error-text';
+    errorMessage.textContent = state.dashboardError;
+    tasksList.appendChild(errorMessage);
+    return;
+  }
+
   const filtered =
     state.activeTab === 'OPEN'
       ? state.tasks.filter((t) => t.status !== 'COMPLETED')
@@ -236,9 +274,13 @@ function renderTasksList() {
       const isRunning = state.activeTimer?.task_id === task.id;
       const btn = document.createElement('button');
       btn.className = 'btn-secondary';
-      btn.disabled = Boolean(state.activeTimer);
-      btn.textContent = isRunning ? 'Active' : 'Start';
-      btn.addEventListener('click', () => startTimer(task));
+      btn.disabled = Boolean(state.activeTimer) || state.timerActionBusy;
+      if (state.startingTaskId === task.id) {
+        btn.innerHTML = '<span class="button-spinner" aria-hidden="true"></span><span>Starting…</span>';
+      } else {
+        btn.textContent = isRunning ? 'Active' : 'Start';
+      }
+      btn.addEventListener('click', () => startTimer(task, btn));
       div.appendChild(btn);
     }
 
@@ -247,22 +289,46 @@ function renderTasksList() {
 }
 
 async function loadDashboard() {
-  const [meRes, activeRes, tasksRes] = await Promise.all([
-    apiFetch('/auth/me'),
-    apiFetch('/timers/active'),
-    apiFetch('/tasks?mine=true'),
-  ]);
-  state.user = meRes.user;
-  localStorage.setItem('hrms_user', JSON.stringify(meRes.user));
-  state.activeTimer = activeRes.activeTimer;
-  state.tasks = tasksRes.tasks || [];
-
-  renderProfileSummary();
-  renderActiveTimer();
+  state.dashboardLoading = true;
+  state.dashboardError = '';
+  profileCard.setAttribute('aria-busy', 'true');
+  profileCard.classList.toggle('loading', !state.dashboardLoaded);
+  if (!state.dashboardLoaded) activeTimerLoading.classList.remove('hidden');
+  setButtonBusy(refreshBtn, true);
   renderTasksList();
+
+  try {
+    const [meRes, activeRes, tasksRes] = await Promise.all([
+      apiFetch('/auth/me'),
+      apiFetch('/timers/active'),
+      apiFetch('/tasks?mine=true'),
+    ]);
+    state.user = meRes.user;
+    localStorage.setItem('hrms_user', JSON.stringify(meRes.user));
+    state.activeTimer = activeRes.activeTimer;
+    state.tasks = tasksRes.tasks || [];
+    state.dashboardLoaded = true;
+
+    renderProfileSummary();
+    renderActiveTimer();
+  } catch (err) {
+    state.dashboardError = err.message || 'Could not load your tasks.';
+    throw err;
+  } finally {
+    state.dashboardLoading = false;
+    profileCard.removeAttribute('aria-busy');
+    profileCard.classList.remove('loading');
+    activeTimerLoading.classList.add('hidden');
+    setButtonBusy(refreshBtn, false);
+    renderTasksList();
+  }
 }
 
 async function startTimer(task) {
+  if (state.timerActionBusy) return;
+  state.timerActionBusy = true;
+  state.startingTaskId = task.id;
+  renderTasksList();
   try {
     const res = await apiFetch('/timers/start', {
       method: 'POST',
@@ -278,11 +344,22 @@ async function startTimer(task) {
     await loadDashboard();
   } catch (err) {
     alert(err.message);
+  } finally {
+    state.timerActionBusy = false;
+    state.startingTaskId = null;
+    renderTasksList();
   }
 }
 
 async function stopTimer(markCompleted) {
-  if (!state.activeTimer) return;
+  if (!state.activeTimer || state.timerActionBusy) return;
+  state.timerActionBusy = true;
+  const completeButton = document.getElementById('stop-complete-btn');
+  const pauseButton = document.getElementById('stop-pause-btn');
+  const busyButton = markCompleted ? completeButton : pauseButton;
+  const waitingButton = markCompleted ? pauseButton : completeButton;
+  setButtonBusy(busyButton, true);
+  waitingButton.disabled = true;
   try {
     const res = await apiFetch('/timers/stop', {
       method: 'POST',
@@ -300,6 +377,10 @@ async function stopTimer(markCompleted) {
     await loadDashboard();
   } catch (err) {
     alert(err.message);
+  } finally {
+    state.timerActionBusy = false;
+    setButtonBusy(busyButton, false);
+    waitingButton.disabled = false;
   }
 }
 
@@ -313,7 +394,7 @@ function showAuthenticated() {
 }
 
 portalBtn.addEventListener('click', async () => {
-  portalBtn.disabled = true;
+  setButtonBusy(portalBtn, true);
   try {
     const { code } = await apiFetch('/auth/desktop-handoff', { method: 'POST' });
     const webBase = state.webUrl.replace(/\/$/, '');
@@ -321,7 +402,7 @@ portalBtn.addEventListener('click', async () => {
   } catch (err) {
     alert(`Unable to open Web Portal: ${err.message}`);
   } finally {
-    portalBtn.disabled = false;
+    setButtonBusy(portalBtn, false);
   }
 });
 
@@ -340,7 +421,11 @@ tabCompletedBtn.addEventListener('click', () => {
 });
 
 document.getElementById('login-btn').addEventListener('click', async () => {
+  if (loginBtn.disabled) return;
   loginError.classList.add('hidden');
+  const loginLabel = document.getElementById('login-label');
+  setButtonBusy(loginBtn, true);
+  loginLabel.textContent = 'Signing in…';
   state.apiUrl = document.getElementById('api-url').value.trim().replace(/\/$/, '');
   state.webUrl = document.getElementById('web-url').value.trim().replace(/\/$/, '');
   localStorage.setItem('hrms_api_url', state.apiUrl);
@@ -366,6 +451,9 @@ document.getElementById('login-btn').addEventListener('click', async () => {
   } catch (err) {
     loginError.textContent = err.message;
     loginError.classList.remove('hidden');
+  } finally {
+    setButtonBusy(loginBtn, false);
+    loginLabel.textContent = 'Sign In';
   }
 });
 
@@ -383,6 +471,10 @@ logoutBtn.addEventListener('click', () => {
   state.user = null;
   state.tasks = [];
   state.activeTimer = null;
+  state.dashboardLoaded = false;
+  state.dashboardError = '';
+  profileCard.classList.remove('loading');
+  activeTimerLoading.classList.add('hidden');
   window.desktopBridge?.clearCredentials().catch(() => {});
   localStorage.removeItem('hrms_user');
   mainView.classList.add('hidden');
@@ -395,7 +487,7 @@ logoutBtn.addEventListener('click', () => {
 
 document.getElementById('stop-complete-btn').addEventListener('click', () => stopTimer(true));
 document.getElementById('stop-pause-btn').addEventListener('click', () => stopTimer(false));
-document.getElementById('refresh-btn').addEventListener('click', () => loadDashboard());
+refreshBtn.addEventListener('click', () => loadDashboard().catch((err) => alert(err.message)));
 
 (async () => {
   const creds = await window.desktopBridge?.loadCredentials().catch(() => null);

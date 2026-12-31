@@ -5,8 +5,10 @@ import { useAuth } from '../context/AuthContext';
 import StatusBadge from '../components/StatusBadge';
 import Pagination from '../components/Pagination';
 import ConfirmModal from '../components/ConfirmModal';
+import FormModal from '../components/FormModal';
 import SortableHeader from '../components/SortableHeader';
 import useResponsivePageSize from '../hooks/useResponsivePageSize';
+import { TableSkeletonRows } from '../components/Skeleton';
 
 const ALL_ROLES = ['OWNER', 'HR', 'MANAGER', 'JUNIOR_MANAGER', 'TEAM_LEADER', 'EMPLOYEE'];
 const HR_ASSIGNABLE_ROLES = ['MANAGER', 'JUNIOR_MANAGER', 'TEAM_LEADER', 'EMPLOYEE'];
@@ -60,12 +62,14 @@ export default function EmployeesPage() {
 
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const [deactivateEmp, setDeactivateEmp] = useState(null);
   const [deactivating, setDeactivating] = useState(false);
 
   const loadData = async (targetPage = page, targetLimit = limit) => {
+    setLoading(true);
     try {
       const params = { page: targetPage, limit: targetLimit, sortBy, sortDir };
       if (roleFilter) params.role = roleFilter;
@@ -82,6 +86,8 @@ export default function EmployeesPage() {
       if (mgrRes) setAllManagers(mgrRes.data.employees || []);
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to load employees');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -227,11 +233,12 @@ export default function EmployeesPage() {
         </div>
         {canOnboard && (
           <button
-            onClick={() => setShowForm((v) => !v)}
+            type="button"
+            onClick={() => setShowForm(true)}
             className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold shadow-xs cursor-pointer"
           >
             <UserPlus className="w-4 h-4" />
-            {showForm ? 'Close Form' : 'Onboard Employee'}
+            Onboard Employee
           </button>
         )}
       </div>
@@ -247,12 +254,17 @@ export default function EmployeesPage() {
         </div>
       )}
 
-      {canOnboard && showForm && (
-        <form
-          onSubmit={handleCreate}
-          className="bg-white rounded-xl border border-slate-200 p-5 space-y-4 shadow-xs"
+      {canOnboard && (
+        <FormModal
+          open={showForm}
+          title="Onboard New Person"
+          description="Add the employee and assign their role, team, and reporting line."
+          onClose={() => setShowForm(false)}
+          busy={submitting}
+          maxWidth="max-w-4xl"
         >
-          <h3 className="font-semibold text-slate-900">Onboard New Person</h3>
+        <form onSubmit={handleCreate} className="space-y-4">
+          {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
             <input
               required
@@ -330,9 +342,10 @@ export default function EmployeesPage() {
             <button
               type="button"
               onClick={() => setShowForm(false)}
-              className="px-4 py-2 rounded-xl border border-slate-200 text-sm text-slate-600 cursor-pointer"
+              disabled={submitting}
+              className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
             >
-              Cancel
+              Close
             </button>
             <button
               type="submit"
@@ -344,6 +357,7 @@ export default function EmployeesPage() {
             </button>
           </div>
         </form>
+        </FormModal>
       )}
 
       {/* Search & Filter */}
@@ -392,7 +406,7 @@ export default function EmployeesPage() {
 
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs flex flex-col">
         <div className="overflow-auto h-[calc(100vh-330px)] min-h-[300px]">
-          <table className="w-full text-sm text-left">
+          <table className="w-full text-sm text-left" aria-busy={loading}>
             <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500 sticky top-0 z-10">
               <tr>
                 <SortableHeader label="Employee" column="name" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} />
@@ -404,7 +418,9 @@ export default function EmployeesPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filtered.length === 0 ? (
+              {loading ? (
+                <TableSkeletonRows rows={Math.min(limit, 20)} columns={canOnboard ? 6 : 5} />
+              ) : filtered.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-12 text-center text-slate-400">
                     No employees match your filters.

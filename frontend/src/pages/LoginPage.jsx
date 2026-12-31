@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Timer, Eye, EyeOff, Lock, Mail } from 'lucide-react';
+import { Timer, Eye, EyeOff, Lock, Mail, Loader2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export default function LoginPage() {
@@ -121,6 +121,7 @@ export default function LoginPage() {
               disabled={loading}
               className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm shadow-xs transition disabled:opacity-60 cursor-pointer"
             >
+              {loading && <Loader2 className="mr-2 inline h-4 w-4 animate-spin" />}
               {loading ? 'Signing in...' : 'Sign In'}
             </button>
           </form>

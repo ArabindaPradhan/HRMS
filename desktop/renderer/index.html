@@ -18,6 +18,7 @@
         </div>
         <div class="header-actions">
           <button id="portal-btn" class="btn-portal hidden" title="Open Leaves, Attendance &amp; Profile in Web Portal">
+            <span class="button-spinner hidden" aria-hidden="true"></span>
             Leaves &amp; Portal ↗
           </button>
           <button id="logout-btn" class="btn-topbar-ghost hidden">Logout</button>
@@ -49,13 +50,32 @@
             </div>
           </details>
           <p id="login-error" class="error-text hidden"></p>
-          <button id="login-btn" class="btn-primary">Sign In</button>
+          <button id="login-btn" class="btn-primary">
+            <span id="login-spinner" class="button-spinner hidden" aria-hidden="true"></span>
+            <span id="login-label">Sign In</span>
+          </button>
         </section>
 
         <!-- Timer & Tasks View -->
         <section id="main-view" class="hidden">
           <!-- Employee & Project/Team Summary Card -->
-          <div class="card profile-card">
+          <div id="profile-card" class="card profile-card">
+            <div class="profile-loading" aria-hidden="true">
+              <div class="profile-top">
+                <div class="profile-placeholder-copy">
+                  <span class="skeleton skeleton-line skeleton-name"></span>
+                  <span class="skeleton skeleton-line skeleton-meta"></span>
+                </div>
+                <span class="skeleton skeleton-code"></span>
+              </div>
+              <div class="kpi-grid">
+                <span class="skeleton skeleton-kpi"></span>
+                <span class="skeleton skeleton-kpi"></span>
+                <span class="skeleton skeleton-kpi"></span>
+                <span class="skeleton skeleton-kpi"></span>
+              </div>
+            </div>
+            <div id="profile-content" class="profile-content">
             <div class="profile-top">
               <div>
                 <div id="emp-name" class="emp-name">Employee</div>
@@ -81,9 +101,20 @@
                 <div class="kpi-lbl">Exceeded</div>
               </div>
             </div>
+            </div>
           </div>
 
           <!-- Active Timer Banner -->
+          <div id="active-timer-loading" class="card timer-card hidden" aria-hidden="true">
+            <div class="timer-header">
+              <span class="skeleton skeleton-line skeleton-live"></span>
+              <span class="skeleton skeleton-line skeleton-target"></span>
+            </div>
+            <span class="skeleton skeleton-line skeleton-task-title"></span>
+            <span class="skeleton skeleton-line skeleton-clock"></span>
+            <span class="skeleton skeleton-progress"></span>
+            <span class="skeleton skeleton-line skeleton-note"></span>
+          </div>
           <div id="active-timer-card" class="card timer-card hidden">
             <div class="timer-header">
               <span class="badge-live">● RUNNING IN BACKGROUND</span>
@@ -96,8 +127,14 @@
             </div>
             <p id="timer-status-note" class="status-note">Within target time</p>
             <div class="btn-row">
-              <button id="stop-complete-btn" class="btn-success">Finish &amp; Complete</button>
-              <button id="stop-pause-btn" class="btn-secondary">Pause</button>
+              <button id="stop-complete-btn" class="btn-success">
+                <span class="button-spinner hidden" aria-hidden="true"></span>
+                <span>Finish &amp; Complete</span>
+              </button>
+              <button id="stop-pause-btn" class="btn-secondary">
+                <span class="button-spinner hidden" aria-hidden="true"></span>
+                <span>Pause</span>
+              </button>
             </div>
           </div>
 
@@ -108,7 +145,10 @@
                 <button id="tab-open" class="tab-btn active">Open Tasks</button>
                 <button id="tab-completed" class="tab-btn">Completed</button>
               </div>
-              <button id="refresh-btn" class="btn-ghost">Refresh</button>
+              <button id="refresh-btn" class="btn-ghost">
+                <span class="button-spinner hidden" aria-hidden="true"></span>
+                <span>Refresh</span>
+              </button>
             </div>
             <div id="tasks-list" class="tasks-list"></div>
           </div>

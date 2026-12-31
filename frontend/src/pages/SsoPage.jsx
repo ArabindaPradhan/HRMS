@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { Loader2 } from 'lucide-react';
 
 // Deduplicate exchange calls per code across React StrictMode double-mounts
 const inFlightExchanges = new Map();
@@ -58,7 +59,10 @@ export default function SsoPage() {
             </button>
           </div>
         ) : (
-          <p className="text-sm text-slate-500 mt-2">Verifying one-time handoff code...</p>
+          <p className="mt-3 inline-flex items-center gap-2 text-sm text-slate-500">
+            <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
+            Verifying one-time handoff code...
+          </p>
         )}
       </div>
     </div>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Clock, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Clock, RefreshCw, Loader2 } from 'lucide-react';
 import api from '../api/client';
+import { CardSkeleton } from '../components/Skeleton';
 
 function formatAge(seconds) {
   const wholeMinutes = Math.floor((seconds || 0) / 60);
@@ -109,7 +110,10 @@ export default function TimerReviewPage() {
       {success && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{success}</div>}
 
       {loading ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Loading stale timers…</div>
+        <div className="space-y-3" aria-busy="true">
+          <CardSkeleton className="min-h-36 border-amber-100" />
+          <CardSkeleton className="min-h-36 border-amber-100" />
+        </div>
       ) : timers.length === 0 ? (
         <div className="rounded-xl border border-slate-200 bg-white p-8 text-center">
           <Clock className="mx-auto h-8 w-8 text-emerald-500" />
@@ -172,6 +176,7 @@ export default function TimerReviewPage() {
                     onClick={() => reviewTimer(timer)}
                     className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
                   >
+                    {savingId === timer.id && <Loader2 className="mr-1.5 inline h-4 w-4 animate-spin" />}
                     {savingId === timer.id ? 'Saving…' : 'Correct and close'}
                   </button>
                 </div>

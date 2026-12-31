@@ -16,6 +16,7 @@ import StatusBadge from '../components/StatusBadge';
 import Pagination from '../components/Pagination';
 import SortableHeader from '../components/SortableHeader';
 import useResponsivePageSize from '../hooks/useResponsivePageSize';
+import { Skeleton, TableSkeletonRows } from '../components/Skeleton';
 
 const WEEKDAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
 
@@ -75,6 +76,7 @@ export default function AttendancePage() {
     return new Date(now.getFullYear(), now.getMonth(), 1);
   });
   const [records, setRecords] = useState([]);
+  const [calendarLoading, setCalendarLoading] = useState(true);
   const [employees, setEmployees] = useState([]);
   const [selectedUserId, setSelectedUserId] = useState(String(user?.id || ''));
   const [policy, setPolicy] = useState(null);
@@ -84,6 +86,7 @@ export default function AttendancePage() {
 
   // Regularization state
   const [regularizations, setRegularizations] = useState([]);
+  const [regLoading, setRegLoading] = useState(true);
   const [regQuota, setRegQuota] = useState({ limit: 3, used: 0, remaining: 3 });
   const [regPage, setRegPage] = useState(1);
   const [regLimit, setRegLimit, regLimitIsAutomatic] = useResponsivePageSize();
@@ -103,6 +106,10 @@ export default function AttendancePage() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [submittingReg, setSubmittingReg] = useState(false);
+  const [checkInBusy, setCheckInBusy] = useState(false);
+  const [checkOutBusy, setCheckOutBusy] = useState(false);
+  const [reviewingRegId, setReviewingRegId] = useState(null);
+  const [reviewingRegStatus, setReviewingRegStatus] = useState(null);
 
   useEffect(() => {
     const t = setInterval(() => setNowTick(new Date()), 1000);
@@ -112,6 +119,7 @@ export default function AttendancePage() {
   const monthStr = `${monthCursor.getFullYear()}-${String(monthCursor.getMonth() + 1).padStart(2, '0')}`;
 
   const loadCalendarData = async () => {
+    setCalendarLoading(true);
     try {
       const targetUid = selectedUserId || user?.id;
       const [attRes, polRes] = await Promise.all([
@@ -139,10 +147,13 @@ export default function AttendancePage() {
       }
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to load attendance');
+    } finally {
+      setCalendarLoading(false);
     }
   };
 
   const loadRegularizations = async (page = regPage, limit = regLimit) => {
+    setRegLoading(true);
     try {
       const params = { page, limit, sortBy: regSortBy, sortDir: regSortDir };
       if (regStatusFilter) params.status = regStatusFilter;
@@ -153,6 +164,8 @@ export default function AttendancePage() {
       if (res.data.pagination) setRegPagination(res.data.pagination);
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to load regularizations');
+    } finally {
+      setRegLoading(false);
     }
   };
 
@@ -181,24 +194,30 @@ export default function AttendancePage() {
   const handleCheckIn = async () => {
     setError('');
     setSuccess('');
+    setCheckInBusy(true);
     try {
       await api.post('/attendance/check-in');
       setSuccess('Checked in for today.');
       await loadCalendarData();
     } catch (err) {
       setError(err.response?.data?.error || 'Check-in failed');
+    } finally {
+      setCheckInBusy(false);
     }
   };
 
   const handleCheckOut = async () => {
     setError('');
     setSuccess('');
+    setCheckOutBusy(true);
     try {
       await api.post('/attendance/check-out');
       setSuccess('Checked out for today.');
       await loadCalendarData();
     } catch (err) {
       setError(err.response?.data?.error || 'Check-out failed');
+    } finally {
+      setCheckOutBusy(false);
     }
   };
 
@@ -233,12 +252,17 @@ export default function AttendancePage() {
   const handleReviewReg = async (id, status) => {
     setError('');
     setSuccess('');
+    setReviewingRegId(id);
+    setReviewingRegStatus(status);
     try {
       await api.patch(`/regularizations/${id}`, { status });
       setSuccess(`Regularization ${status.toLowerCase()}.`);
       await Promise.all([loadRegularizations(regPage), loadCalendarData()]);
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to review regularization');
+    } finally {
+      setReviewingRegId(null);
+      setReviewingRegStatus(null);
     }
   };
 
@@ -364,7 +388,10 @@ export default function AttendancePage() {
               ))}
             </div>
 
-            <div className="grid grid-cols-7 gap-2">
+            <div className="grid grid-cols-7 gap-2" aria-busy={calendarLoading}>
+              {calendarLoading ? Array.from({ length: leadingBlanks + daysInMonth }, (_, index) => (
+                <Skeleton key={`calendar-skeleton-${index}`} className="h-[82px] rounded-xl" />
+              )) : <>
               {Array.from({ length: leadingBlanks }).map((_, i) => (
                 <div key={`blank-${i}`} className="h-20 rounded-xl bg-slate-50/50" />
               ))}
@@ -438,6 +465,7 @@ export default function AttendancePage() {
                   </div>
                 );
               })}
+              </>}
             </div>
           </div>
 
@@ -455,23 +483,23 @@ export default function AttendancePage() {
                 })}
               </p>
               <div className="text-3xl font-bold font-mono text-slate-900 my-2">
-                {fmtWorkingHoursHMS(todayRecord?.check_in, todayRecord?.check_out, nowTick)}
+                {calendarLoading ? <Skeleton className="mx-auto h-9 w-40" /> : fmtWorkingHoursHMS(todayRecord?.check_in, todayRecord?.check_out, nowTick)}
               </div>
 
               <div className="grid grid-cols-3 gap-2 py-3 border-y border-slate-100 my-3 text-xs">
                 <div>
                   <p className="text-slate-400">Check In</p>
-                  <p className="font-bold text-slate-800 mt-0.5">{fmtTime(todayRecord?.check_in, policy?.company_timezone)}</p>
+                  <p className="mt-1 font-bold text-slate-800">{calendarLoading ? <Skeleton className="mx-auto h-3.5 w-12" /> : fmtTime(todayRecord?.check_in, policy?.company_timezone)}</p>
                 </div>
                 <div>
                   <p className="text-slate-400">Working Hr</p>
                   <p className="font-bold text-indigo-700 mt-0.5">
-                    {fmtWorkingHours(todayRecord?.check_in, todayRecord?.check_out)}
+                    {calendarLoading ? <Skeleton className="mx-auto h-3.5 w-12" /> : fmtWorkingHours(todayRecord?.check_in, todayRecord?.check_out)}
                   </p>
                 </div>
                 <div>
                   <p className="text-slate-400">Check Out</p>
-                  <p className="font-bold text-slate-800 mt-0.5">{fmtTime(todayRecord?.check_out, policy?.company_timezone)}</p>
+                  <p className="mt-1 font-bold text-slate-800">{calendarLoading ? <Skeleton className="mx-auto h-3.5 w-12" /> : fmtTime(todayRecord?.check_out, policy?.company_timezone)}</p>
                 </div>
               </div>
 
@@ -479,20 +507,20 @@ export default function AttendancePage() {
                 <button
                   type="button"
                   onClick={handleCheckIn}
-                  disabled={Boolean(todayRecord?.check_in)}
+                  disabled={Boolean(todayRecord?.check_in) || checkInBusy || calendarLoading}
                   className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                 >
-                  <LogIn className="w-3.5 h-3.5" />
-                  Check In
+                  {checkInBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <LogIn className="w-3.5 h-3.5" />}
+                  {checkInBusy ? 'Checking In…' : 'Check In'}
                 </button>
                 <button
                   type="button"
                   onClick={handleCheckOut}
-                  disabled={!todayRecord?.check_in || Boolean(todayRecord?.check_out)}
+                  disabled={!todayRecord?.check_in || Boolean(todayRecord?.check_out) || checkOutBusy || calendarLoading}
                   className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                 >
-                  <LogOut className="w-3.5 h-3.5" />
-                  Check Out
+                  {checkOutBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <LogOut className="w-3.5 h-3.5" />}
+                  {checkOutBusy ? 'Checking Out…' : 'Check Out'}
                 </button>
               </div>
             </div>
@@ -577,7 +605,7 @@ export default function AttendancePage() {
 
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs flex flex-col">
             <div className="overflow-auto h-[calc(100vh-330px)] min-h-[300px]">
-              <table className="w-full text-sm text-left">
+              <table className="w-full text-sm text-left" aria-busy={regLoading}>
                 <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500 sticky top-0 z-10">
                 <tr>
                   <SortableHeader label="Date" column="work_date" sortBy={regSortBy} sortDir={regSortDir} onSort={handleRegSort} />
@@ -589,7 +617,9 @@ export default function AttendancePage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {regularizations.length === 0 ? (
+                {regLoading ? (
+                  <TableSkeletonRows rows={Math.min(regLimit, 20)} columns={canReview ? 6 : 5} />
+                ) : regularizations.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-4 py-12 text-center text-slate-400">
                       No regularization requests yet.
@@ -615,19 +645,21 @@ export default function AttendancePage() {
                             <div className="inline-flex items-center gap-1.5">
                               <button
                                 type="button"
+                                disabled={reviewingRegId === r.id}
                                 onClick={() => handleReviewReg(r.id, 'APPROVED')}
                                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg cursor-pointer"
                               >
-                                <Check className="w-3.5 h-3.5" />
-                                Approve
+                                {reviewingRegId === r.id && reviewingRegStatus === 'APPROVED' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                                {reviewingRegId === r.id && reviewingRegStatus === 'APPROVED' ? 'Saving…' : 'Approve'}
                               </button>
                               <button
                                 type="button"
+                                disabled={reviewingRegId === r.id}
                                 onClick={() => handleReviewReg(r.id, 'REJECTED')}
                                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 rounded-lg cursor-pointer"
                               >
-                                <X className="w-3.5 h-3.5" />
-                                Reject
+                                {reviewingRegId === r.id && reviewingRegStatus === 'REJECTED' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <X className="w-3.5 h-3.5" />}
+                                {reviewingRegId === r.id && reviewingRegStatus === 'REJECTED' ? 'Saving…' : 'Reject'}
                               </button>
                             </div>
                           )}

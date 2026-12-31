@@ -17,6 +17,7 @@ import { useAuth } from '../context/AuthContext';
 import StatCard from '../components/StatCard';
 import StatusBadge from '../components/StatusBadge';
 import ConfirmModal from '../components/ConfirmModal';
+import { Skeleton, StatCardSkeleton } from '../components/Skeleton';
 
 function formatDuration(seconds) {
   const hrs = Math.floor((seconds || 0) / 3600);
@@ -36,8 +37,10 @@ export default function DashboardPage() {
   const [removeModalOpen, setRemoveModalOpen] = useState(false);
   const [sampleNotice, setSampleNotice] = useState('');
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
 
   const loadDashboard = async () => {
+    setLoading(true);
     try {
       const reqs = [api.get('/reports/summary'), api.get('/tasks'), api.get('/leaves')];
       if (isOwner) reqs.push(api.get('/sample-data/status'));
@@ -48,6 +51,8 @@ export default function DashboardPage() {
       if (sampleRes) setSampleStatus(sampleRes.data);
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to load dashboard data');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -139,6 +144,15 @@ export default function DashboardPage() {
       )}
 
       {/* Owner-only Sample Data Sandbox Control */}
+      {isOwner && loading && !sampleStatus && (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4" aria-busy="true">
+          <div className="space-y-2">
+            <Skeleton className="h-4 w-32" />
+            <Skeleton className="h-3.5 w-80 max-w-full" />
+          </div>
+          <Skeleton className="h-9 w-36 rounded-xl" />
+        </div>
+      )}
       {isOwner && sampleStatus && (
         <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-start gap-3">
@@ -229,11 +243,13 @@ export default function DashboardPage() {
             />
           )}
         </div>
-      ) : (
+      ) : loading ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-28 rounded-xl bg-white border border-slate-200 animate-pulse" />
-          ))}
+          {[1, 2, 3, 4].map((i) => <StatCardSkeleton key={i} />)}
+        </div>
+      ) : (
+        <div role="status" className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-500">
+          Dashboard summary is unavailable right now.
         </div>
       )}
 
@@ -266,7 +282,16 @@ export default function DashboardPage() {
               All Tasks <ArrowRight className="w-3 h-3" />
             </Link>
           </div>
-          {tasks.length === 0 ? (
+          {loading ? (
+            <div className="space-y-4 py-2" aria-busy="true">
+              {[1, 2, 3].map((index) => (
+                <div key={`dashboard-task-${index}`} className="space-y-2 border-b border-slate-100 pb-3">
+                  <Skeleton className="h-4 w-3/5" />
+                  <Skeleton className="h-3 w-4/5" />
+                </div>
+              ))}
+            </div>
+          ) : tasks.length === 0 ? (
             <p className="text-sm text-slate-400 py-4 text-center">No tasks found.</p>
           ) : (
             <div className="divide-y divide-slate-100 max-h-[220px] overflow-y-auto pr-1">
@@ -299,7 +324,16 @@ export default function DashboardPage() {
               All Leaves <ArrowRight className="w-3 h-3" />
             </Link>
           </div>
-          {leaves.length === 0 ? (
+          {loading ? (
+            <div className="space-y-4 py-2" aria-busy="true">
+              {[1, 2, 3].map((index) => (
+                <div key={`dashboard-leave-${index}`} className="space-y-2 border-b border-slate-100 pb-3">
+                  <Skeleton className="h-4 w-3/5" />
+                  <Skeleton className="h-3 w-2/5" />
+                </div>
+              ))}
+            </div>
+          ) : leaves.length === 0 ? (
             <p className="text-sm text-slate-400 py-4 text-center">No leave requests yet.</p>
           ) : (
             <div className="divide-y divide-slate-100 max-h-[220px] overflow-y-auto pr-1">

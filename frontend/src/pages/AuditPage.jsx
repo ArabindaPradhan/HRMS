@@ -3,6 +3,7 @@ import { History, RefreshCw } from 'lucide-react';
 import api from '../api/client';
 import Pagination from '../components/Pagination';
 import useResponsivePageSize from '../hooks/useResponsivePageSize';
+import { Skeleton } from '../components/Skeleton';
 
 function formatJson(value) {
   if (value === null || value === undefined) return '—';
@@ -88,7 +89,18 @@ export default function AuditPage() {
 
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
         {loading ? (
-          <div className="p-8 text-center text-sm text-slate-500">Loading audit history…</div>
+          <div className="max-h-[calc(100vh-330px)] min-h-[300px] overflow-auto divide-y divide-slate-100" aria-busy="true">
+            {Array.from({ length: Math.min(limit, 8) }, (_, index) => (
+              <article key={`audit-skeleton-${index}`} aria-hidden="true" className="p-4 sm:p-5">
+                <div className="flex items-center justify-between gap-4">
+                  <Skeleton className="h-4 w-1/3" />
+                  <Skeleton className="h-3 w-1/4" />
+                </div>
+                <Skeleton className="mt-3 h-3.5 w-2/3" />
+                <Skeleton className="mt-2 h-3 w-1/2" />
+              </article>
+            ))}
+          </div>
         ) : events.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">No audit events found.</div>
         ) : (

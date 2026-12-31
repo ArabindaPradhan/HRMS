@@ -13,10 +13,35 @@ import PoliciesPage from './pages/PoliciesPage';
 import AuditPage from './pages/AuditPage';
 import TimerReviewPage from './pages/TimerReviewPage';
 import OrganizationPage from './pages/OrganizationPage';
+import { Skeleton } from './components/Skeleton';
 
 function ProtectedRoute({ children, roles }) {
   const { user, loading } = useAuth();
-  if (loading) return <div className="p-8 text-sm text-slate-500">Loading...</div>;
+  if (loading) {
+    return (
+      <div className="flex min-h-screen bg-slate-50" aria-busy="true">
+        <aside className="hidden w-60 shrink-0 flex-col gap-5 bg-slate-950 p-5 lg:flex">
+          <Skeleton className="skeleton-dark h-9 w-32" />
+          <div className="space-y-3">
+            {Array.from({ length: 7 }, (_, index) => <Skeleton key={`nav-skeleton-${index}`} className="skeleton-dark h-9 rounded-lg" />)}
+          </div>
+        </aside>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="flex h-14 items-center justify-between border-b border-slate-200 bg-white px-5">
+            <Skeleton className="h-5 w-40" />
+            <Skeleton className="h-6 w-20 rounded-full" />
+          </header>
+          <main className="flex-1 space-y-4 p-5 lg:p-6">
+            <Skeleton className="h-24 rounded-xl" />
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {Array.from({ length: 4 }, (_, index) => <Skeleton key={`page-skeleton-${index}`} className="h-28 rounded-xl" />)}
+            </div>
+            <Skeleton className="h-72 rounded-xl" />
+          </main>
+        </div>
+      </div>
+    );
+  }
   if (!user) return <Navigate to="/login" replace />;
   if (roles && user.role !== 'OWNER' && !roles.includes(user.role)) return <Navigate to="/" replace />;
   return children;

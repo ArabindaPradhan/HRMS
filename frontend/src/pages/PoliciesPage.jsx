@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { ShieldCheck, Save, Clock, CalendarOff, CheckCircle2 } from 'lucide-react';
+import { ShieldCheck, Save, Clock, CalendarOff, CheckCircle2, Loader2 } from 'lucide-react';
 import api from '../api/client';
+import { Skeleton } from '../components/Skeleton';
 
 export default function PoliciesPage() {
   const [form, setForm] = useState({
@@ -54,7 +55,20 @@ export default function PoliciesPage() {
     }
   };
 
-  if (loading) return <div className="text-sm text-slate-500">Loading policies...</div>;
+  if (loading) {
+    return (
+      <div className="space-y-5 w-full" aria-busy="true">
+        <header className="space-y-2">
+          <Skeleton className="h-6 w-72" />
+          <Skeleton className="h-4 w-full max-w-2xl" />
+        </header>
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          <Skeleton className="h-[430px] rounded-xl lg:col-span-8" />
+          <Skeleton className="h-[300px] rounded-xl lg:col-span-4" />
+        </div>
+      </div>
+    );
+  }
 
   const totalAnnualLeaves =
     Number(form.casual_leaves_per_year || 0) +
@@ -217,7 +231,7 @@ export default function PoliciesPage() {
                 disabled={saving}
                 className="inline-flex items-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold shadow-xs disabled:opacity-60 cursor-pointer"
               >
-                <Save className="w-4 h-4" />
+                {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                 {saving ? 'Saving...' : 'Save Company Policies'}
               </button>
             </div>
