@@ -65,7 +65,7 @@ function fmtWorkingHours(checkIn, checkOut) {
 
 export default function AttendancePage() {
   const { user } = useAuth();
-  const canReview = user?.role === 'HR' || user?.role === 'TEAM_LEADER';
+  const canReview = ['OWNER', 'HR', 'MANAGER', 'JUNIOR_MANAGER', 'TEAM_LEADER'].includes(user?.role);
 
   const [activeTab, setActiveTab] = useState('CALENDAR');
   const [monthCursor, setMonthCursor] = useState(() => {

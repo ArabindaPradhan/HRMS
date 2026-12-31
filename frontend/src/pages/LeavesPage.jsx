@@ -7,7 +7,7 @@ import Pagination from '../components/Pagination';
 
 export default function LeavesPage() {
   const { user } = useAuth();
-  const canReview = user?.role === 'HR' || user?.role === 'TEAM_LEADER';
+  const canReview = ['OWNER', 'HR', 'MANAGER', 'JUNIOR_MANAGER', 'TEAM_LEADER'].includes(user?.role);
 
   const [leaves, setLeaves] = useState([]);
   const [quotas, setQuotas] = useState(null);

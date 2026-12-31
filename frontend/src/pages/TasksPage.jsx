@@ -13,7 +13,7 @@ function formatDuration(seconds) {
 
 export default function TasksPage() {
   const { user } = useAuth();
-  const canManage = user?.role === 'HR' || user?.role === 'TEAM_LEADER';
+  const canManage = ['OWNER', 'HR', 'MANAGER', 'JUNIOR_MANAGER', 'TEAM_LEADER'].includes(user?.role);
 
   const [tasks, setTasks] = useState([]);
   const [projects, setProjects] = useState([]);

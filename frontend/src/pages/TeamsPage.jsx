@@ -70,6 +70,7 @@ function TeamTreeNode({ person }) {
 
 export default function TeamsPage() {
   const { user } = useAuth();
+  const canCreateTeam = user?.role === 'OWNER' || user?.role === 'HR';
   const [teams, setTeams] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [hoveredTeamId, setHoveredTeamId] = useState(null);
@@ -132,7 +133,7 @@ export default function TeamsPage() {
             Hover or click any team card to inspect its reporting hierarchy (Team Leader → Senior → Member → Intern)
           </p>
         </div>
-        {user?.role === 'HR' && (
+        {canCreateTeam && (
           <button
             onClick={() => setShowForm((v) => !v)}
             className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold shadow-xs cursor-pointer"
@@ -154,7 +155,7 @@ export default function TeamsPage() {
         </div>
       )}
 
-      {user?.role === 'HR' && showForm && (
+      {canCreateTeam && showForm && (
         <form onSubmit={handleCreate} className="bg-white rounded-xl border border-slate-200 p-5 space-y-3 shadow-xs">
           <h3 className="font-semibold text-slate-900">Create Team</h3>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
